@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: --wfail
+      - name: Check the axioms of every declaration
+        run: lake env lean scripts/Axioms.lean
+      - uses: actions/checkout@v7
+        with:
+          repository: sqla-native/queryspy
+          ref: 99d7e8e876774e5eab6b842d82daf26b88c93bcf
+          path: queryspy
+      - name: Compare the model with queryspy, without and with the patch
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet ./queryspy
+          export PYTHONPATH=queryspy/src
+          .venv/bin/python evidence/compare.py .lake/build/bin/rules 0
+          git -C queryspy apply ../evidence/fix.patch
+          .venv/bin/python evidence/compare.py .lake/build/bin/rules 1

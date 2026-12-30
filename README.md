@@ -1,8 +1,14 @@
-# The excuse rules of queryspy, in Lean
+# queryspy-proofs
+
+The excuse rules of [queryspy](https://github.com/sqla-native/queryspy), modelled in Lean 4.
+
+**Status: open to challenge.** The theorems are checked by Lean, but they are about a model of
+the code. Whether the model is faithful, and which cases should count as an N+1, can be wrong.
+A counterexample that runs is the best kind of issue.
 
 queryspy does not report a repeated query when it looks like paging, pieces of one list, or
-ranges of one key. This folder models those three rules (`src/queryspy/_batches.py`, commit
-`99d7e8e`) and proves what they get right and wrong. Local notes, not published.
+ranges of one key. This repository models those three rules (`src/queryspy/_batches.py`, commit
+`99d7e8e`) and proves what they get right and wrong.
 
 ## What is proved
 
@@ -14,11 +20,12 @@ ranges of one key. This folder models those three rules (`src/queryspy/_batches.
 | `pieces_with_a_duplicate_are_reported` | One duplicate key gets a list cut in pieces reported |
 | `ranges_downwards_are_reported` | Ranges read from high to low are always reported |
 | `paging_by_two_columns_is_reported` | One example of paging by two columns that is reported |
-| `paging_by_key_is_excused`, `paging_by_offset_is_excused` | Real paging by a whole number is never reported |
-| `pieces_are_excused`, `ranges_upwards_are_excused` | Nor are pieces without duplicates, or ranges going up |
+| `paging_by_key_is_excused`, `paging_by_offset_is_excused` | Paging by `OFFSET`, or by a whole-number key without duplicates, is never reported |
+| `pieces_are_excused`, `ranges_upwards_are_excused` | Nor are ranges going up, or pieces of a list without duplicates when they have 50 keys or the source shows the cut |
 | `two_items_are_reported_with_patch` | With the patch, the source decides about two close keys |
 
-`fixed := true` in the model stands for `evidence/fix.patch`.
+`fixed := true` in the model stands for `evidence/fix.patch`, a proposal that is not part of
+queryspy. `evidence/cases.out` has the verdicts with it.
 
 ## What is not
 
@@ -34,3 +41,9 @@ ranges of one key. This folder models those three rules (`src/queryspy/_batches.
     PYTHONPATH=<queryspy>/src python evidence/cases.py
 
 Use `1` instead of `0` for a queryspy with the patch.
+
+queryspy does not need any of this to be installed or used.
+
+## License
+
+MIT, like queryspy.

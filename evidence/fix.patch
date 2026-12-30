@@ -1,5 +1,5 @@
---- new/src/queryspy/_batches.py	2026-12-30 20:35:02
-+++ fix/src/queryspy/_batches.py	2026-12-30 20:42:49
+--- a/src/queryspy/_batches.py
++++ b/src/queryspy/_batches.py
 @@ -244,6 +244,10 @@
          found, counts = bool(moving) and runs[0].after_a_row and _moves_on(moving), False
      # The few names after each name of a sorted list move on like pages do. Only a number

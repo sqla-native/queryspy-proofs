@@ -1,5 +1,8 @@
-name = "queryspy-rules-lean"
+name = "queryspy_proofs"
 version = "0.1.0"
+description = "The rules by which queryspy excuses a repeated query, modelled and checked"
+homepage = "https://github.com/sqla-native/queryspy-proofs"
+license = "MIT"
 defaultTargets = ["QuerySpyRules", "rules"]
 
 [[lean_lib]]

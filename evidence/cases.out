@@ -1,0 +1,19 @@
+WRONG want=report got=quiet    2q  N+1 helper, 2 readers 3,5
+WRONG want=report got=quiet    2q  N+1 helper, 2 readers 5,3
+ok    want=report got=report   2q  N+1 inline, 2 readers 3,5
+ok    want=report got=report   3q  N+1 helper, 3 readers 3,5,9
+WRONG want=report got=quiet    3q  N+1 inline, 3 readers 0,20,40
+WRONG want=report got=quiet    3q  N+1 helper, 3 readers 100,50,0
+ok    want=quiet  got=quiet    6q  paging composite key, 10 lines each, tuple
+ok    want=quiet  got=quiet    6q  paging composite key, 10 lines each, OR
+ok    want=quiet  got=quiet    3q  chunks of 100, no duplicates
+ok    want=quiet  got=quiet    3q  chunks of 100, duplicates in list
+ok    want=quiet  got=quiet    3q  chunks of 100, one duplicate
+WRONG want=report got=quiet    2q  per customer, lists 60 and 20
+WRONG want=report got=quiet    3q  per customer, lists 7,60,60
+ok    want=report got=report   3q  per customer, lists 60,55,40
+ok    want=quiet  got=quiet    3q  key ranges upwards
+ok    want=quiet  got=quiet    3q  key ranges downwards
+WRONG want=report got=quiet    4q  same settings again per item, while with break
+WRONG want=quiet  got=report   6q  paging composite key, first page without WHERE
+ok    want=quiet  got=quiet  101q  plain paging, ids with gaps

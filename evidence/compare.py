@@ -1,0 +1,81 @@
+"""Compare the Lean rules with queryspy's own functions on random runs.
+
+    PYTHONPATH=<queryspy/src> python compare.py <path of the rules binary> <0|1: with the patch>
+"""
+import random, subprocess, sys
+from queryspy import _batches as b
+
+class Column:
+    def __init__(self, primary_key): self.primary_key = primary_key
+KEYS = {True: Column(True), False: Column(False)}
+R = random.Random(20261230)
+
+def cursor(n):
+    how, step = R.randrange(5), R.choice([1, 2, 3, 10, 50])
+    start = R.randrange(5)
+    if how == 0: return [start + i * step for i in range(n)]
+    if how == 1: return [start - i * step for i in range(n)]
+    if how == 2: return [start] * n
+    c = [start + i * step for i in range(n)]
+    if how == 3: c[-1] = c[-2] + R.randrange(-2, 4)
+    if how == 4: c = [R.randrange(12) for _ in range(n)]
+    return c
+def pieces(n):
+    size = R.choice([1, 2, 3, 49, 50, 51]); keys = list(range(size * n))
+    if R.random() < .3: keys[R.randrange(len(keys))] = R.choice(keys)
+    out = [keys[i * size:(i + 1) * size] for i in range(n)]
+    if R.random() < .5: out[-1] = out[-1][:R.randrange(1, size + 1)]
+    if R.random() < .3: R.shuffle(out)
+    return out
+def ranges(n):
+    size, pk = R.choice([1, 2, 5]), R.random() < .85
+    out = [[pk, i * size, (i + 1) * size] for i in range(n)]
+    if R.random() < .4: out[-1][2] -= R.randrange(0, size + 1)
+    if R.random() < .4: out.reverse()
+    if R.random() < .15: out[R.randrange(n)][1] += 1
+    return out
+def case():
+    n, kind = R.choice([2, 2, 3, 4, 5]), R.randrange(4)
+    limits = [R.choice([None, 1, 2, 3, 10, 50])] * n
+    if R.random() < .05: limits[-1] = 7
+    offsets, bounds, lists, rs = [None] * n, [[] for _ in range(n)], [[] for _ in range(n)], [None] * n
+    if kind == 0:
+        offsets = cursor(n)
+        if R.random() < .4: offsets[0] = None
+    if kind == 1 or R.random() < .1:
+        cols = [cursor(n) for _ in range(R.choice([1, 1, 2, 3]))]
+        bounds = [list(row) for row in zip(*cols)]
+    if kind == 2 or R.random() < .1:
+        cols = [pieces(n) for _ in range(R.choice([1, 1, 2]))]
+        if R.random() < .3: cols.append(cols[0])
+        lists = [list(row) for row in zip(*cols)]
+        if R.random() < .7: limits = [None] * n
+    if kind == 3: rs = ranges(n)
+    after = R.random() < .6
+    return [(limits[i], offsets[i], bounds[i], lists[i], rs[i], after) for i in range(n)]
+def bit(x): return "1" if x else "0"
+def many(xs, f): return " ".join([str(len(xs)), *map(f, xs)])
+def line(flags, runs):
+    def one(r):
+        limit, offset, bounds, lists, rng, after = r
+        return " ".join(["n" if limit is None else str(limit), "n" if offset is None else str(offset),
+            many(bounds, str), many(lists, lambda l: many(l, str)),
+            "0" if rng is None else f"1 {bit(rng[0])} {rng[1]} {rng[2]}", bit(after)])
+    return " ".join([*map(bit, flags), many(runs, one)])
+def python(per_item, is_split, runs):
+    vs = [b._Values(limit=l, offset=o, bounds=bs, lists=ls, after_a_row=a,
+          range=None if g is None else b._Range(KEYS[g[0]], g[1], g[2])) for l, o, bs, ls, g, a in runs]
+    def ask(f):
+        try: return bit(f())
+        except Exception: return "0"   # is_batched() excuses nothing then
+    return ask(lambda: b._is_walk(vs, lambda: per_item)) + ask(lambda: b._is_chunked(vs, lambda: is_split)) + ask(lambda: b._is_split_by_key(vs))
+
+fixed = sys.argv[2] == "1"
+cases = [((R.random() < .5, R.random() < .5), case()) for _ in range(100_000)]
+out = subprocess.run([sys.argv[1]], input="\n".join(line((fixed, *f), r) for f, r in cases), text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
+mine = [python(*f, r) for f, r in cases]
+assert len(out) == len(mine)
+bad = [(c, l, p) for c, l, p in zip(cases, out, mine) if l != p]
+print(f"patch={fixed} cases={len(mine):_} differences={len(bad)} excused by walk/chunks/ranges:", [sum(p[i] == "1" for p in mine) for i in range(3)])
+for c in bad[:4]: print(c)
+sys.exit(bool(bad))

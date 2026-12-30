@@ -1,0 +1,10 @@
+name = "queryspy-rules-lean"
+version = "0.1.0"
+defaultTargets = ["QuerySpyRules", "rules"]
+
+[[lean_lib]]
+name = "QuerySpyRules"
+
+[[lean_exe]]
+name = "rules"
+root = "Main"

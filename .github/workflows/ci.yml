@@ -29,10 +29,17 @@ jobs:
           repository: sqla-native/queryspy
           ref: f779dfca5b69a3bc9f88101c1905d931ed20c346 # v0.14.0
           path: released
-      - name: Compare the model with queryspy, before and in 0.14.0
+      - uses: actions/checkout@v7
+        with:
+          repository: sqla-native/queryspy
+          ref: 1a5e0d0d0ac19d34cac61b03e78b072c592534ae # v0.15.0
+          path: newest
+      - name: Compare the model with queryspy, before 0.14.0, in it, and in 0.15.0
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --quiet ./released pytest
           PYTHONPATH=before/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 0
           PYTHONPATH=released/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 1
+          PYTHONPATH=newest/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 2
           PYTHONPATH=released/src .venv/bin/python evidence/compare_states.py .lake/build/bin/states
+          PYTHONPATH=newest/src .venv/bin/python evidence/compare_states.py .lake/build/bin/states

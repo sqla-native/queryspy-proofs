@@ -1,4 +1,4 @@
-"""Compare the models of what queryspy keeps in mind with queryspy 0.14.0, on random cases.
+"""Compare the models of what queryspy keeps in mind with queryspy 0.14.0 or 0.15.0, on random cases.
 
     PYTHONPATH=<queryspy/src> python compare_states.py <path of the states binary>
 """

@@ -3,7 +3,7 @@
 Parts of [queryspy](https://github.com/sqla-native/queryspy) that are easy to get wrong, modelled
 in Lean 4: when it excuses a repeated query, and what it keeps in mind between queries.
 
-**Version 0.14.0 is about queryspy 0.14.0. It does not prove queryspy 0.14.0 correct.** Most of
+**Version 0.15.0 is about queryspy 0.15.0. It does not prove queryspy 0.15.0 correct.** Most of
 queryspy is not covered: only the rules below are modelled, a few functions out of its 40 or so
 modules. How it hooks into SQLAlchemy, reads SQL and source code, detects each kind of finding and
 writes its reports is not. See [What is not proved](#what-is-not-proved).
@@ -35,6 +35,16 @@ do not name it hold with and without it, except where the table says "before 0.1
 | `two_items_with_large_pages_are_excused` | The patch changes nothing for pages of 50 rows or more |
 | `two_offsets_are_excused` | Nor for two different offsets |
 | `planned_pages_with_a_short_tail_are_reported_with_patch` | What the patch costs: one example of paging that it starts to report |
+
+queryspy 0.15.0 changed the rule on paging by one key (`QuerySpyRules/Ways.lean`): it also looks at
+which way the comparison goes. The theorems on paging above and below are about the rule of 0.14.0;
+for 0.15.0 only these two are proved. The rules on pieces and ranges, and what is kept between
+queries, are the same in both.
+
+| Theorem | Says |
+|---|---|
+| `paging_by_key_is_excused_now` | Paging by a whole-number key without duplicates is still never reported |
+| `moments_are_no_pages` | One example of a loop that 0.14.0 took for pages and 0.15.0 reports |
 
 In the model, `fixed := false` is queryspy before 0.14.0 and `fixed := true` is 0.14.0.
 `evidence/cases.out` has the verdicts of 0.14.0 on code that runs.
@@ -72,7 +82,7 @@ the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a re
 - How values are read from a statement, and how the source of a loop is read (`_purpose.py`:
   polling, sleeping loops, list cutters), are not modelled. The source's answer is an input.
 - The models are compared with the Python functions on random cases, not proved equal to them.
-  `isPartition` and the fixes of the second table are proposals, and in no queryspy yet. The
+  `isPartition` and the fixes of the second table are proposals, and not in queryspy 0.15.0. The
   model of `assert_constant_queries()` is not compared: it is one line.
 
 ## Checks
@@ -82,7 +92,8 @@ the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a re
     PYTHONPATH=<queryspy>/src python evidence/cases.py
     PYTHONPATH=<queryspy>/src python evidence/compare_states.py .lake/build/bin/states
 
-Use `0` for a queryspy before 0.14.0 and `1` for 0.14.0. `compare_states.py` is for 0.14.0.
+Use `0` for a queryspy before 0.14.0, `1` for 0.14.0 and `2` for 0.15.0. `compare_states.py` is
+for the last two.
 
 queryspy does not need any of this to be installed or used.
 

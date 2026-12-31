@@ -291,8 +291,9 @@ theorem two_offsets_are_excused (fixed perItem : Bool) (size a b : Int) (hs : 2 
 
 /-- A false alarm: ten lines in each order, pages of ten, the key being the order and the
 number of the line. The second number is the same at the end of each page. -/
-theorem paging_by_two_columns_is_reported :
-    isWalk false false ([[1, 10], [2, 10], [3, 10]].map fun k =>
-      { limit := some 10, bounds := k, afterARow := true }) = false := by decide +kernel
+theorem paging_by_two_columns_is_reported (fixed : Bool) :
+    isWalk fixed false ([[1, 10], [2, 10], [3, 10]].map fun k =>
+      { limit := some 10, bounds := k, afterARow := true }) = false := by
+  cases fixed <;> decide +kernel
 
 end QuerySpy

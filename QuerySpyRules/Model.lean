@@ -2,8 +2,8 @@
 # The rules of queryspy that excuse a repeated query
 
 `isWalk`, `isChunked` and `isSplitByKey` follow the functions of the same names in
-`src/queryspy/_batches.py` at commit `99d7e8e`. With `fixed := true` they follow the
-patch in `evidence/fix.patch`.
+`src/queryspy/_batches.py` before queryspy 0.14.0 (commit `99d7e8e`). With `fixed := true`
+they follow queryspy 0.14.0, which has the patch in `evidence/fix.patch`.
 
 Values are integers, and every run has the same number of them. Text keys and values
 that cannot be compared are not modelled.

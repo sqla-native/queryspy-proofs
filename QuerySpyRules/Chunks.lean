@@ -68,14 +68,14 @@ theorem isChunked_withList (fixed isSplit : Bool) (a b : List Int) (l : List (Li
 
 /-- **The gap.** Two lists without a common key are excused as soon as one of them has 50
 keys. The other may have any other length. -/
-theorem two_lists_are_excused (isSplit : Bool) (a b : List Int)
+theorem two_lists_are_excused (fixed isSplit : Bool) (a b : List Int)
     (hdistinct : (a ++ b).Nodup) (ha : 50 ≤ a.length) (hab : b.length ≤ a.length) :
-    isChunked false isSplit [withList a, withList b] = true := by
+    isChunked fixed isSplit [withList a, withList b] = true := by
   have hne : a ≠ b := by
     intro e; subst e
     obtain ⟨x, hx⟩ := List.exists_mem_of_length_pos (l := a) (by omega)
     exact (List.nodup_append.1 hdistinct).2.2 x hx x hx rfl
-  have := isChunked_withList false isSplit a b [] hne
+  have := isChunked_withList fixed isSplit a b [] hne
   rw [show [withList a, withList b] = [a, b].map withList from rfl, this]
   have hs : ([a, b].map List.length).mergeSort (· ≥ ·) = [a.length, b.length] := by
     apply List.mergeSort_of_pairwise; simp [hab]

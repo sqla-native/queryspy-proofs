@@ -3,7 +3,8 @@
 
 `isWalk`, `isChunked` and `isSplitByKey` follow the functions of the same names in
 `src/queryspy/_batches.py` before queryspy 0.14.0 (commit `99d7e8e`). With `fixed := true`
-they follow queryspy 0.14.0, which has the patch in `evidence/fix.patch`.
+they follow queryspy 0.14.0, which has the patch in `evidence/fix.patch`. `Rows.lean` has the
+paging rule of a later one.
 
 Values are integers, and every run has the same number of them. Text keys and values
 that cannot be compared are not modelled.

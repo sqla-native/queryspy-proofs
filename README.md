@@ -9,7 +9,8 @@ A counterexample that runs is the best kind of issue.
 
 queryspy does not report a repeated query when it looks like paging, pieces of one list, or
 ranges of one key. This repository models those three rules (`src/queryspy/_batches.py`), before
-and after queryspy 0.14.0, and proves what they get right and wrong.
+and after queryspy 0.14.0, and proves what they get right and wrong. "After 0.15.0" below is
+queryspy at `d312f62`, which is not released yet and has the fixes that came from here.
 
 "The patch" below is what 0.14.0 changed in them, also in `evidence/fix.patch`. Theorems that
 do not name it hold with and without it, except where the table says "before 0.14.0".
@@ -31,6 +32,19 @@ do not name it hold with and without it, except where the table says "before 0.1
 | `two_offsets_are_excused` | Nor for two different offsets |
 | `planned_pages_with_a_short_tail_are_reported_with_patch` | What the patch costs: one example of paging that it starts to report |
 
+After 0.15.0 (`QuerySpyRules/Rows.lean`), queryspy also looks at which way the comparison goes,
+and takes the values of `(customer, line) > (5, 2)` for one position:
+
+| Theorem | Says |
+|---|---|
+| `paging_by_two_columns_is_excused` | Paging by two whole-number columns is never reported, whatever the rows |
+| `a_longer_loop_by_two_columns_is_still_reported` | A loop by two columns that is reported stays so however much longer it runs |
+| `paging_by_key_is_excused_now` | Paging by one key is still never reported |
+| `pages_that_end_alike_were_reported`, `moments_are_no_pages` | One example each of what 0.14.0 got wrong |
+
+The two on paging are for queries that the source does not show to be asked from each item of a
+list.
+
 In the model, `fixed := false` is queryspy before 0.14.0 and `fixed := true` is 0.14.0.
 `evidence/cases.out` has the verdicts of 0.14.0 on code that runs.
 
@@ -44,12 +58,12 @@ In the model, `fixed := false` is queryspy before 0.14.0 and `fixed := true` is 
 | `a_part_of_the_ranges_is_reported` | **Not true** for ranges of a key: every other one of four excused ranges is reported |
 | `a_part_of_a_partition_is_one`, `a_partition_covers_the_rule` | A rule that allows gaps makes it true, and still excuses all that 0.14.0 does |
 | `a_longer_loop_is_still_reported` | A loop by one key that is reported stays so however much longer it runs |
-| `two_columns_can_hide_a_loop` | **Not true** by two columns: a fourth query can hide the first three |
+| `two_columns_can_hide_a_loop` | **Not true** by two columns in 0.14.0: a fourth query can hide the first three. Fixed after 0.15.0 |
 
 ## What is kept between queries
 
-Each error is a small case that Lean checks, and each fix is proved for all cases. Except for
-the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a real database.
+Each error is a small case that Lean checks, and each fix is proved for all cases. The errors
+were also seen in queryspy 0.14.0 itself, with a real database. After 0.15.0 all are fixed.
 
 | Part | The error in 0.14.0 | What is proved |
 |---|---|---|
@@ -67,8 +81,8 @@ the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a re
 - How values are read from a statement, and how the source of a loop is read (`_purpose.py`:
   polling, sleeping loops, list cutters), are not modelled. The source's answer is an input.
 - The models are compared with the Python functions on random cases, not proved equal to them.
-  `isPartition` and the fixes of the second table are proposals, and in no queryspy yet. The
-  model of `assert_constant_queries()` is not compared: it is one line.
+  `isPartition` is a proposal, and queryspy does not have it: it documents the limit instead.
+  The model of `assert_constant_queries()` is not compared: it is one line.
 
 ## Checks
 
@@ -77,7 +91,8 @@ the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a re
     PYTHONPATH=<queryspy>/src python evidence/cases.py
     PYTHONPATH=<queryspy>/src python evidence/compare_states.py .lake/build/bin/states
 
-Use `0` for a queryspy before 0.14.0 and `1` for 0.14.0. `compare_states.py` is for 0.14.0.
+Use `0` for a queryspy before 0.14.0, `1` for 0.14.0 and `2` for the one after 0.15.0.
+`compare_states.py` knows the last two.
 
 queryspy does not need any of this to be installed or used.
 

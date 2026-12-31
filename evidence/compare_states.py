@@ -1,6 +1,8 @@
-"""Compare the models of what queryspy keeps in mind with queryspy 0.14.0, on random cases.
+"""Compare the models of what queryspy keeps in mind with queryspy, on random cases.
 
     PYTHONPATH=<queryspy/src> python compare_states.py <path of the states binary>
+
+It knows queryspy 0.14.0, and the one after 0.15.0, which has the fixes.
 """
 
 import contextvars
@@ -19,6 +21,7 @@ from queryspy._recorder import QueryRecord
 from queryspy._suite import Note, judge
 
 R = random.Random(20261231)
+FIXED = not hasattr(windows, "push_ignore")
 
 
 def bits(values):
@@ -57,13 +60,21 @@ def ignores():
             tasks = [contextvars.copy_context() for _ in range(3)]
             before = [[], [], []]
             for task, line in steps:
-                if line is None:
+                if FIXED and line is None:
+                    tasks[task].run(before[task].pop().__exit__, None, None, None)
+                elif FIXED:
+                    block = windows.Ignore(frozenset({"lazy_load"}), AppFrame("a.py", line, "f"))
+                    before[task].append(windows.ignoring(block))
+                    tasks[task].run(before[task][-1].__enter__)
+                elif line is None:
                     tasks[task].run(windows.pop_ignore, before[task].pop())
                 else:
                     block = windows.Ignore(frozenset({"lazy_load"}), AppFrame("a.py", line, "f"))
                     before[task].append(tasks[task].run(windows.push_ignore, block))
             shared = windows._adopters[-1].ignores
-            return " ".join(str(block.frame.lineno) for block in reversed(shared))
+            lines = [block.frame.lineno for block in reversed(shared)]
+            # Two blocks that are alike can be told apart by nobody, so the order is free.
+            return " ".join(map(str, sorted(lines) if FIXED else lines))
 
     line = "I " + many(steps, lambda step: f"{step[0]} {or_n(step[1])}")
     return line, contextvars.copy_context().run(python)
@@ -183,9 +194,26 @@ def threshold():
     )
 
 
+class Session:
+    _flushing = True
+
+
 class Connection:
     def __init__(self):
         self.info = {}
+        self.open = []
+
+    def in_nested_transaction(self):
+        return bool(self.open)
+
+    def get_nested_transaction(self):
+        return type("Any", (), {"_savepoint": self.open[-1]})
+
+
+def savepoint_at(connection):
+    if FIXED:
+        return writes.open_savepoint(connection)
+    return connection.info.get(writes._SAVEPOINT_KEY)
 
 
 def nesting():
@@ -202,15 +230,19 @@ def nesting():
             if depth < 3 and R.random() < 0.4:
                 blocks += 1
                 name = blocks
-                writes.on_before_flush(None, None, None)
+                session = Session()
+                writes.on_before_flush(session, None, None)
                 flush_names[writes._flushing.get().number] = name
-                writes.on_savepoint(connection, "")
-                savepoint_names[connection.info[writes._SAVEPOINT_KEY]] = name
+                connection.open.append(f"sa_savepoint_{name}")
+                if not FIXED:
+                    writes.on_savepoint(connection, "")
+                savepoint_names[savepoint_at(connection)] = name
                 parts.append(f"b {name} {work(depth + 1)}")
-                writes.on_flush_end(None, None)
+                writes.on_flush_end(session, None)
+                connection.open.pop()
             else:
                 flushes.append(flush_names.get(writes.flush_writing("INSERT INTO t VALUES (1)")))
-                savepoints.append(savepoint_names.get(connection.info.get(writes._SAVEPOINT_KEY)))
+                savepoints.append(savepoint_names.get(savepoint_at(connection)))
                 parts.append("s")
         return " + ".join(parts) + " ."
 
@@ -222,7 +254,7 @@ differences = 0
 for case in (ignores, baseline, suite, threshold, nesting):
     cases = [case() for _ in range(20_000)]
     lean = subprocess.run(
-        [sys.argv[1]],
+        [sys.argv[1], *["fixed"] * FIXED],
         input="\n".join(line for line, _ in cases),
         text=True,
         capture_output=True,

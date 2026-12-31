@@ -3,6 +3,7 @@ import QuerySpyRules.Limits
 import QuerySpyRules.Paging
 import QuerySpyRules.Chunks
 import QuerySpyRules.Splitting
+import QuerySpyRules.Rows
 import QuerySpyRules.Threshold
 import QuerySpyRules.Growth
 import QuerySpyRules.Baseline

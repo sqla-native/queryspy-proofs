@@ -1,6 +1,8 @@
 """Compare the Lean rules with queryspy's own functions on random runs.
 
-    PYTHONPATH=<queryspy/src> python compare.py <path of the rules binary> <0|1: with the patch>
+    PYTHONPATH=<queryspy/src> python compare.py <path of the rules binary> <0|1|2>
+
+0 is for a queryspy before 0.14.0, 1 for 0.14.0, and 2 for the one after 0.15.0.
 """
 import random, subprocess, sys
 from queryspy import _batches as b
@@ -34,7 +36,20 @@ def ranges(n):
     if R.random() < .4: out.reverse()
     if R.random() < .15: out[R.randrange(n)][1] += 1
     return out
+def rows(n):
+    """Positions in an order of two columns: of a pager, or near to one."""
+    size, row, out = R.choice([2, 3, 10, 50]), [R.randrange(3), R.randrange(60)], []
+    for _ in range(n):
+        out.append(list(row))
+        if R.random() < .6: row[1] += size * R.choice([1, 1, 2]) if R.random() < .85 else R.choice([-size, -1, 0, 1])
+        else:
+            row[0] += R.choice([1, 1, 1, 2, -1])
+            if R.random() < .5: row[1] = R.randrange(60)
+    if R.random() < .2: out.reverse()
+    if R.random() < .2: out = [[5, *row] for row in out]
+    return [(size, None, row, [], None, R.random() < .95) for row in out]
 def case():
+    if R.random() < .25: return rows(R.choice([2, 3, 4, 5]))
     n, kind = R.choice([2, 2, 3, 4, 5]), R.randrange(4)
     limits = [R.choice([None, 1, 2, 3, 10, 50])] * n
     if R.random() < .05: limits[-1] = 7
@@ -55,27 +70,36 @@ def case():
     return [(limits[i], offsets[i], bounds[i], lists[i], rs[i], after) for i in range(n)]
 def bit(x): return "1" if x else "0"
 def many(xs, f): return " ".join([str(len(xs)), *map(f, xs)])
-def line(flags, runs):
+def line(flags, ways, runs):
     def one(r):
         limit, offset, bounds, lists, rng, after = r
         return " ".join(["n" if limit is None else str(limit), "n" if offset is None else str(offset),
             many(bounds, str), many(lists, lambda l: many(l, str)),
             "0" if rng is None else f"1 {bit(rng[0])} {rng[1]} {rng[2]}", bit(after)])
-    return " ".join([*map(bit, flags), many(runs, one)])
-def python(per_item, is_split, runs):
-    vs = [b._Values(limit=l, offset=o, bounds=bs, lists=ls, after_a_row=a,
+    return " ".join([*map(bit, flags), many(ways, str), many(runs, one)])
+def python(per_item, is_split, over_items, ways, runs):
+    more = {"ways": ways} if version == 2 else {}
+    vs = [b._Values(**more, limit=l, offset=o, bounds=bs, lists=ls, after_a_row=a,
           range=None if g is None else b._Range(KEYS[g[0]], g[1], g[2])) for l, o, bs, ls, g, a in runs]
     def ask(f):
         try: return bit(f())
         except Exception: return "0"   # is_batched() excuses nothing then
-    return ask(lambda: b._is_walk(vs, lambda: per_item)) + ask(lambda: b._is_chunked(vs, lambda: is_split)) + ask(lambda: b._is_split_by_key(vs))
+    source = [lambda: per_item, lambda: over_items][:1 + (version == 2)]
+    return ask(lambda: b._is_walk(vs, *source)) + ask(lambda: b._is_chunked(vs, lambda: is_split)) + ask(lambda: b._is_split_by_key(vs))
 
-fixed = sys.argv[2] == "1"
-cases = [((R.random() < .5, R.random() < .5), case()) for _ in range(100_000)]
-out = subprocess.run([sys.argv[1]], input="\n".join(line((fixed, *f), r) for f, r in cases), text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
-mine = [python(*f, r) for f, r in cases]
+version = int(sys.argv[2])
+fixed = version > 0
+def flags(): return [R.random() < .5 for _ in range(3)]
+def ways(runs):
+    if R.random() < .4: return [0] * len(runs[0][2])
+    return [R.choice([0, 0, 1, -1]) for _ in runs[0][2]]
+cases = [(flags(), ways(runs), runs) for runs in (case() for _ in range(100_000))]
+out = subprocess.run([sys.argv[1]], input="\n".join(line((fixed, *f), w, r) for f, w, r in cases), text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
+# The second verdict of the model is on the walk of the newest queryspy.
+out = [said[version == 2] + said[2:] for said in out]
+mine = [python(*f, w, r) for f, w, r in cases]
 assert len(out) == len(mine)
 bad = [(c, l, p) for c, l, p in zip(cases, out, mine) if l != p]
-print(f"patch={fixed} cases={len(mine):_} differences={len(bad)} excused by walk/chunks/ranges:", [sum(p[i] == "1" for p in mine) for i in range(3)])
+print(f"version={version} cases={len(mine):_} differences={len(bad)} excused by walk/chunks/ranges:", [sum(p[i] == "1" for p in mine) for i in range(3)])
 for c in bad[:4]: print(c)
 sys.exit(bool(bad))

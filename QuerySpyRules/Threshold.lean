@@ -25,7 +25,7 @@ def isClaimed (at' : Nat) (rs : List Record) (r : Record) : Bool :=
 def reportsLazyLoad (threshold : Nat) (rs : List Record) (label : Nat) : Bool :=
   decide (threshold ≤ lazyLoads rs label)
 
-/-- queryspy has `claimAt = threshold`. -/
+/-- queryspy 0.14.0 has `claimAt = threshold`, and after 0.15.0 it is 2. -/
 def reportsRepeat (claimAt threshold : Nat) (rs : List Record) (sql : Nat) : Bool :=
   decide (threshold ≤ rs.countP fun r => r.sql = sql && !isClaimed claimAt rs r)
 

@@ -32,7 +32,7 @@ jobs:
       - name: Compare the model with queryspy, before and in 0.14.0
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --quiet ./released
+          .venv/bin/pip install --quiet ./released pytest
           PYTHONPATH=before/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 0
           PYTHONPATH=released/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 1
           PYTHONPATH=released/src .venv/bin/python evidence/compare_states.py .lake/build/bin/states

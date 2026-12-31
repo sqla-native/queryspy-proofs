@@ -1,5 +1,5 @@
 name = "queryspy_proofs"
-version = "0.1.0"
+version = "0.14.0"
 description = "Parts of queryspy that are easy to get wrong, modelled and checked"
 homepage = "https://github.com/sqla-native/queryspy-proofs"
 license = "MIT"

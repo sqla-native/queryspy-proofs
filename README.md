@@ -3,6 +3,11 @@
 Parts of [queryspy](https://github.com/sqla-native/queryspy) that are easy to get wrong, modelled
 in Lean 4: when it excuses a repeated query, and what it keeps in mind between queries.
 
+**Version 0.14.0 is about queryspy 0.14.0. It does not prove queryspy 0.14.0 correct.** Most of
+queryspy is not covered: only the rules below are modelled, a few functions out of its 40 or so
+modules. How it hooks into SQLAlchemy, reads SQL and source code, detects each kind of finding and
+writes its reports is not. See [What is not proved](#what-is-not-proved).
+
 **Status: open to challenge.** The theorems are checked by Lean, but they are about a model of
 the code. Whether the model is faithful, and which cases should count as an N+1, can be wrong.
 A counterexample that runs is the best kind of issue.

@@ -99,6 +99,21 @@ theorem two_items_are_reported_with_patch (size a b : Int) (hs : 2 ≤ size) (h5
   simp only [pairs_cons, pairs_one, List.all_cons, List.all_nil, isPageApart, h1, h2]
   simp
 
+/-- **What the patch leaves.** With pages of 50 or more, two items are excused all the same. -/
+theorem two_items_with_large_pages_are_excused (fixed perItem : Bool) (size a b : Int)
+    (hs : 50 ≤ size) (h : a ≠ b) :
+    isWalk fixed perItem [afterKey size a, afterKey size b] = true := by
+  have := isWalk_afterKey fixed perItem size a b [] (by omega) h
+  rw [show [afterKey size a, afterKey size b] = [a, b].map (afterKey size) from rfl, this]
+  simp [isCursor_two a b size h, hs]
+
+/-- **What the patch costs.** Starts that were worked out in advance, with a last one less
+than a page after the one before, are paging too. The loop goes over them like over items. -/
+theorem planned_pages_with_a_short_tail_are_reported_with_patch :
+    isWalk false true ([0, 10, 20, 30, 40, 50, 53].map (afterKey 10)) = true ∧
+      isWalk true true ([0, 10, 20, 30, 40, 50, 53].map (afterKey 10)) = false := by
+  decide +kernel
+
 /-! ## Real paging is never reported -/
 
 /-- Increasing whole numbers above `k` go up by one at least. -/
@@ -264,6 +279,13 @@ theorem paging_by_offset_is_excused (fixed perItem : Bool) (size : Int) (hs : 2 
   simp only [hh, h2, hl, hi, hof, ho, hb, hoc, hcur, ite_false, ite_true, Bool.not_true,
     Bool.not_false, Bool.or_self, Bool.false_eq_true, Bool.true_and, Option.map_some,
     Option.getD_some]
+
+/-- Any two different offsets are excused, less than a page apart as well. -/
+theorem two_offsets_are_excused (fixed perItem : Bool) (size a b : Int) (hs : 2 ≤ size)
+    (h : a ≠ b) : isWalk fixed perItem [atOffset size a, atOffset size b] = true := by
+  have h2 : ¬ size < 2 := by omega
+  have h3 : (b == a) = false := by simpa using Ne.symm h
+  simp [isWalk, allEqual, atOffset, offsetCursor, h2, h3, isCursor_two a b size h]
 
 /-! ## Two columns -/
 

@@ -22,7 +22,10 @@ ranges of one key. This repository models those three rules (`src/queryspy/_batc
 | `paging_by_two_columns_is_reported` | One example of paging by two columns that is reported |
 | `paging_by_key_is_excused`, `paging_by_offset_is_excused` | Paging by `OFFSET`, or by a whole-number key without duplicates, is never reported |
 | `pieces_are_excused`, `ranges_upwards_are_excused` | Nor are ranges going up, or pieces of a list without duplicates when they have 50 keys or the source shows the cut |
-| `two_items_are_reported_with_patch` | With the patch, the source decides about two close keys |
+| `two_items_are_reported_with_patch` | With the patch, the source decides about two keys less than a page apart, for pages under 50 rows |
+| `two_items_with_large_pages_are_excused` | The patch changes nothing for pages of 50 rows or more |
+| `two_offsets_are_excused` | Nor for two different offsets |
+| `planned_pages_with_a_short_tail_are_reported_with_patch` | What the patch costs: one example of paging that it starts to report |
 
 `fixed := true` in the model stands for `evidence/fix.patch`, a proposal that is not part of
 queryspy. `evidence/cases.out` has the verdicts with it.

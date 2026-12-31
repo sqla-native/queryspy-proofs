@@ -10,3 +10,6 @@ import QuerySpyRules.Baseline
 import QuerySpyRules.Suite
 import QuerySpyRules.Nesting
 import QuerySpyRules.Ignores
+import QuerySpyRules.Loops
+import QuerySpyRules.Joins
+import QuerySpyRules.Places

@@ -62,8 +62,31 @@ def nestingCase : P String := do
   return say (Nesting.seen w [] []).1 ++ " | " ++
     say (Nesting.owners w none)
 
+def loopsCase : P String := do
+  let size ← nat
+  let edge : P (Nat × Nat) := do return (← nat, ← nat)
+  let edges ← many edge
+  let jumps ← many edge
+  let found := [3, 10, 40, 200].findSome? fun fuel => Loops.inLoops edges jumps fuel
+  return match found with
+  | some found => bits ((List.range size).map (found.contains ·))
+  | none => "no answer"
+
+def joinsCase : P String := do
+  let paths ← many (many nat)
+  let found := Joins.siblings paths.length paths
+  return bits (paths.map (found.contains ·))
+
+def placesCase : P String := do
+  let threshold ← nat
+  let group ← many nat
+  return " ".intercalate ((Places.findings threshold group).map fun f => s!"{f.1}:{f.2}")
+
 def oneCase : P String := do
   match ← tok with
+  | "J" => joinsCase
+  | "P" => placesCase
+  | "L" => loopsCase
   | "I" => ignoresCase
   | "B" => baselineCase
   | "S" => suiteCase

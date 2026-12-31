@@ -4,14 +4,21 @@
 """
 
 import contextvars
+import dis
+import pathlib
 import random
 import subprocess
 import sys
+import sysconfig
+import warnings
+from types import CodeType
 
 from queryspy import _baseline
+from queryspy import _loops as loops_of
 from queryspy import _windows as windows
 from queryspy import _writes as writes
-from queryspy._detect import Finding, detect
+from queryspy._cartesian import _siblings
+from queryspy._detect import Finding, _Repeats, detect
 from queryspy._frames import AppFrame
 from queryspy._loads import uses
 from queryspy._reads import Load
@@ -234,9 +241,95 @@ def nesting():
     return line, " ".join(map(or_n, flushes)) + " | " + " ".join(map(or_n, savepoints))
 
 
+def functions():
+    """The smaller functions of the standard library that jump back somewhere."""
+
+    def inside(code):
+        yield code
+        for constant in code.co_consts:
+            if isinstance(constant, CodeType):
+                yield from inside(constant)
+
+    warnings.simplefilter("ignore")
+    for path in sorted(pathlib.Path(sysconfig.get_paths()["stdlib"]).rglob("*.py")):
+        if "site-packages" in path.parts:
+            continue
+        try:
+            module = compile(path.read_bytes(), path.name, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError):
+            continue
+        for code in inside(module):
+            instructions = list(dis.get_instructions(code))
+            if len(instructions) < 120 and any(map(loops_of._jumps_back, instructions)):
+                yield code, instructions
+
+
+FUNCTIONS = functions()
+
+
+def loops():
+    """Which instructions of a function are in a loop."""
+    code, instructions = next(FUNCTIONS)
+    at = {instruction.offset: place for place, instruction in enumerate(instructions)}
+    before = loops_of._way_back(instructions)
+    edges = [(at[first], at[then]) for then, others in before.items() for first in others]
+    jumps = [(at[i.offset], at[i.argval]) for i in filter(loops_of._jumps_back, instructions)]
+
+    def say(edge):
+        return f"{edge[0]} {edge[1]}"
+
+    return (
+        f"L {len(instructions)} {many(edges, say)} {many(jumps, say)}",
+        bits(loops_of.is_in_loop(code, instruction.offset) for instruction in instructions),
+    )
+
+
+def joins():
+    """Which collections are said to be side by side."""
+    paths = {
+        tuple(R.randrange(2) for _ in range(R.randrange(1, 5))) for _ in range(R.randrange(7))
+    }
+    paths = R.sample(sorted(paths), len(paths))
+    found = _siblings(paths)
+    return "J " + many(paths, many), bits(path in found for path in paths)
+
+
+def places():
+    """How a group is split into the places that its queries come from."""
+    limit = R.randrange(2, 5)
+    group = [R.randrange(4) for _ in range(R.randrange(limit, 13))]
+    records = [
+        QueryRecord(
+            statement="SELECT a FROM t",
+            is_lazy_load=False,
+            is_column_load=False,
+            entity=None,
+            path=None,
+            uselist=None,
+            frame=AppFrame("a.py", R.randrange(9), str(place)),
+        )
+        for place in group
+    ]
+    repeats = _Repeats(records, limit, by_step=False, asked_for=lambda step: False)
+    found = repeats._by_place(list(range(len(group))))
+    return (
+        f"P {limit} " + many(group),
+        " ".join(f"{place[1]}:{len(indices)}" for place, indices in found.items()),
+    )
+
+
 differences = 0
-for case in (ignores, baseline, suite, threshold, nesting):
-    cases = [case() for _ in range(20_000)]
+for case, size in (
+    (joins, 20_000),
+    (places, 20_000),
+    (ignores, 20_000),
+    (baseline, 20_000),
+    (suite, 20_000),
+    (threshold, 20_000),
+    (nesting, 20_000),
+    (loops, 2_000),
+):
+    cases = [case() for _ in range(size)]
     lean = subprocess.run(
         [sys.argv[1]],
         input="\n".join(line for line, _ in cases),

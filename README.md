@@ -1,7 +1,8 @@
 # queryspy-proofs
 
 Parts of [queryspy](https://github.com/sqla-native/queryspy) that are easy to get wrong, modelled
-in Lean 4: when it excuses a repeated query, and what it keeps in mind between queries.
+in Lean 4: when it excuses a repeated query, what it keeps in mind between queries, and how it tells
+a loop.
 
 ## What this does not say
 
@@ -76,12 +77,25 @@ Whether it can add one depends on the rules above.
 | The baseline | `whole_update_settles`, `part_update_settles`, `pruning_makes_nothing_new`, `pruning_is_complete`, `a_new_loop_is_new` | After an update the same run finds nothing new, pruning takes out what is gone and nothing that the run needs, and a new loop is found where the file names the loops of that place |
 | `assert_constant_queries()` | `an_n_plus_one_is_found`, `a_constant_statement_is_quiet`, `from_nothing_to_one_is_not_enough` | From one item to more, a query per item is found, and from none to one it is not |
 
+## Loops, places and joins
+
+| Part | Theorem | Says |
+|---|---|---|
+| Whether a place in a function is in a loop (`_loops.py`) | `what_runs_again_is_in_a_loop` | No loop is missed, for any control flow without exceptions, if every jump back in it counts |
+| | `what_is_in_a_loop_runs_again` | What is called a loop is one, if the place that a jump goes back to can reach the jump and all in between |
+| | `an_except_is_taken_for_a_loop`, `before_an_async_for_is_no_loop` | Two errors in 0.16.0, where exceptions break these conditions |
+| One finding for each place in the code | `every_query_counts_once`, `every_finding_repeats_enough` | Splitting a group by place loses no query and counts none twice, and no finding is below the threshold |
+| Collections joined side by side (`_cartesian.py`) | `reported_iff_side_by_side` | A query is reported if, and only if, it joins two collections of which neither is inside the other |
+
 ## Errors found in queryspy
 
-Each is a theorem in the tag of the last version that has the error. All are fixed in 0.16.0.
+Each is a theorem in the tag of the last version that has the error. The first two are in 0.16.0, and
+the others are fixed there.
 
 | Error | Theorem | In |
 |---|---|---|
+| An `except` that goes on to later code is taken for a loop, mostly on Python 3.12, so a test's own loop over it can be reported | `an_except_is_taken_for_a_loop` | 0.16.0 |
+| In a loop, what comes before an `async for` seems to be in no loop, so it can be missed | `before_an_async_for_is_no_loop` | 0.16.0 |
 | Two items always passed for pages | `two_items_are_excused` | before 0.14.0, in tag [`v0.14.0`](https://github.com/sqla-native/queryspy-proofs/tree/v0.14.0) |
 | One key that comes twice got the pieces of a list reported | `pieces_with_a_duplicate_are_reported` | the same |
 | Ranges read downwards were reported | `ranges_downwards_are_reported` | the same |
@@ -100,6 +114,8 @@ Each is a theorem in the tag of the last version that has the error. All are fix
 - What queryspy reads from the source of a loop is an input: whether that is right is not checked.
 - A flush that a listener refuses to begin is left out. Which savepoint is open is taken from
   SQLAlchemy.
+- The model of loops starts from the jumps and the order of the bytecode as queryspy reads them. The
+  comparison, on functions of the standard library, is of what queryspy concludes from them.
 - The model of `assert_constant_queries()` is not compared with the code: it is one line.
 
 ## Checks

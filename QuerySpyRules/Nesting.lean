@@ -1,10 +1,12 @@
 /-!
 # Which flush, and which savepoint, a statement belongs to
 
-`_writes.py`, queryspy 0.14.0. A flush counts as one write however many statements it sends,
-and a savepoint per row is a reason to write rows one at a time. Both are remembered in one
-slot each: `_flushing` is set when a flush begins and cleared when any flush ends, and the
-number of the newest savepoint stays on the connection after that savepoint has ended.
+`_writes.py`. A flush counts as one write however many statements it sends, and a savepoint per
+row is a reason to write rows one at a time. A listener can flush a session of its own while
+another one flushes, so each flush remembers the one that it runs in.
+
+SQLAlchemy itself says which savepoint is open, and `owners` stands for that too. A flush that a
+listener refuses to begin is not modelled.
 -/
 
 namespace QuerySpy.Nesting
@@ -24,78 +26,52 @@ def owners : Work → Option Nat → List (Option Nat)
   | andThen a b, around => owners a around ++ owners b around
   | block n a, _ => owners a (some n)
 
-/-- What to do with the slot when a block ends: it is given what the slot held before the
-block and what it holds now. -/
-abbrev Ending := Option Nat → Option Nat → Option Nat
+/-- `_flush_around`: the first in the chain that still flushes, and is not of this session. -/
+def around (me : Nat) (flushing chain : List Nat) : List Nat :=
+  chain.dropWhile fun f => f == me || !flushing.contains f
 
-def clears : Ending := fun _ _ => none
-def leaves : Ending := fun _ now => now
-def restores : Ending := fun before _ => before
+/-- What queryspy says at each statement, and the chain that it is left with. `flushing` has the
+sessions that flush at that moment, one flush each. -/
+def seen : Work → (flushing chain : List Nat) → List (Option Nat) × List Nat
+  | statement, _, chain => ([chain.head?], chain)
+  | andThen a b, flushing, chain =>
+    let (first, chain) := seen a flushing chain
+    let (second, chain) := seen b flushing chain
+    (first ++ second, chain)
+  | block n a, flushing, chain =>
+    let (inside, now) := seen a (n :: flushing) (n :: around n flushing chain)
+    (inside, around n (n :: flushing) now)
 
-/-- What the slot says at each statement, and what it holds at the end. -/
-def seen (ending : Ending) : Work → Option Nat → List (Option Nat) × Option Nat
-  | statement, slot => ([slot], slot)
-  | andThen a b, slot =>
-    let (first, slot) := seen ending a slot
-    let (second, slot) := seen ending b slot
-    (first ++ second, slot)
-  | block n a, slot =>
-    let (inside, now) := seen ending a (some n)
-    (inside, ending slot now)
+/-- No session flushes again while it flushes. SQLAlchemy raises an error for that. -/
+def isAllowed : Work → List Nat → Bool
+  | statement, _ => true
+  | andThen a b, flushing => isAllowed a flushing && isAllowed b flushing
+  | block n a, flushing => !flushing.contains n && isAllowed a (n :: flushing)
 
-/-- **The error with flushes.** Flush 1 sends a statement, a listener lets another session
-flush, and flush 1 sends one more. That one no longer counts as a part of it. -/
-theorem a_flush_inside_a_flush_is_forgotten :
-    let w := block 1 (andThen statement (andThen (block 2 statement) statement))
-    owners w none = [some 1, some 2, some 1] ∧ (seen clears w none).1 = [some 1, some 2, none] := by
-  decide
-
-/-- **The error with savepoints.** Two rows are written in savepoint 1, each after a savepoint
-that has ended. They seem to have one savepoint each. -/
-theorem a_savepoint_that_ended_is_still_named :
-    let row n := andThen (block n statement) statement
-    let w := block 1 (andThen (row 2) (row 3))
-    owners w none = [some 2, some 1, some 3, some 1] ∧
-      (seen leaves w none).1 = [some 2, some 2, some 3, some 3] := by
-  decide
-
-/-- **The fix is right.** Put back what the slot held, and every statement is given the
-innermost block around it, however blocks are nested. -/
-theorem restoring_is_right (w : Work) (slot : Option Nat) :
-    seen restores w slot = (owners w slot, slot) := by
-  induction w generalizing slot with
-  | statement => rfl
-  | andThen a b iha ihb => simp [seen, owners, iha, ihb]
-  | block n a ih => simp [seen, owners, ih, restores]
-
-def hasNoBlock : Work → Bool
-  | statement => true
-  | andThen a b => hasNoBlock a && hasNoBlock b
-  | block _ _ => false
-
-/-- Blocks one after the other, none in another. -/
-def isFlat : Work → Bool
-  | statement => true
-  | andThen a b => isFlat a && isFlat b
-  | block _ a => hasNoBlock a
-
-theorem seen_of_hasNoBlock (e : Ending) (w : Work) (h : hasNoBlock w = true)
-    (slot : Option Nat) : seen e w slot = (owners w slot, slot) := by
-  induction w generalizing slot with
+/-- **Every statement is given the innermost flush around it**, however flushes are nested. -/
+theorem each_statement_has_its_flush (w : Work) (flushing : List Nat)
+    (h : isAllowed w flushing = true) :
+    seen w flushing flushing = (owners w flushing.head?, flushing) := by
+  have stays : ∀ (n : Nat) (more l : List Nat), n ∉ l →
+      around n (more ++ l) l = l := by
+    intro n more l hn
+    cases l with
+    | nil => rfl
+    | cons f l =>
+      have : f ≠ n := fun e => hn (by simp [e])
+      simp [around, this]
+  induction w generalizing flushing with
   | statement => rfl
   | andThen a b iha ihb =>
-    simp only [hasNoBlock, Bool.and_eq_true] at h
-    simp [seen, owners, iha h.1, ihb h.2]
-  | block n a => simp [hasNoBlock] at h
-
-/-- Clearing the slot is enough as long as no flush runs inside another. -/
-theorem clearing_is_enough_without_nesting (w : Work) (h : isFlat w = true) :
-    seen clears w none = (owners w none, none) := by
-  induction w with
-  | statement => rfl
-  | andThen a b iha ihb =>
-    simp only [isFlat, Bool.and_eq_true] at h
-    simp [seen, owners, iha h.1, ihb h.2]
-  | block n a => simp [seen, owners, seen_of_hasNoBlock clears a h, clears]
+    simp only [isAllowed, Bool.and_eq_true] at h
+    simp [seen, owners, iha _ h.1, ihb _ h.2]
+  | block n a ih =>
+    simp only [isAllowed, Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not] at h
+    have h1 : around n flushing flushing = flushing := stays n [] _ h.1
+    have h2 : around n (n :: flushing) (n :: flushing) = flushing := by
+      have := stays n [n] _ h.1
+      simpa [around, List.dropWhile_cons] using this
+    simp only [seen, h1, ih _ h.2, h2, owners, List.head?_cons]
 
 end QuerySpy.Nesting

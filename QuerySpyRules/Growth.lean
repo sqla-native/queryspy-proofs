@@ -1,7 +1,7 @@
 /-!
 # More queries for more data
 
-`grown` in `_growth.py`, behind `assert_constant_queries()`, queryspy 0.14.0. The code runs
+`grown` in `_growth.py`, behind `assert_constant_queries()`. The code runs
 twice, with `few` items and with `many`. Each statement is compared with itself.
 -/
 

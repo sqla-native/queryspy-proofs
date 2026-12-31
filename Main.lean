@@ -21,12 +21,12 @@ def run : P Run := do
   let range ← if ← flag then pure (some ⟨← flag, ← int, ← int⟩) else pure none
   return { limit, offset, bounds, lists, range, afterARow := ← flag }
 def oneCase : P String := do
-  let fixed ← flag; let perItem ← flag; let isSplit ← flag; let overItems ← flag
+  let perItem ← flag; let isSplit ← flag; let overItems ← flag
   let ways ← many int
   let runs ← many run
   let bit (b : Bool) := if b then "1" else "0"
-  return bit (isWalk fixed perItem runs) ++ bit (isWalkNow perItem overItems ways runs) ++
-    bit (isChunked fixed isSplit runs) ++ bit (isSplitByKey fixed runs)
+  return bit (isWalk perItem overItems ways runs) ++ bit (isChunked isSplit runs) ++
+    bit (isSplitByKey runs)
 
 def main : IO Unit := do
   for line in (← (← IO.getStdin).readToEnd).splitOn "\n" do

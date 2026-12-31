@@ -3,96 +3,111 @@
 Parts of [queryspy](https://github.com/sqla-native/queryspy) that are easy to get wrong, modelled
 in Lean 4: when it excuses a repeated query, and what it keeps in mind between queries.
 
-**Status: open to challenge.** The theorems are checked by Lean, but they are about a model of
-the code. Whether the model is faithful, and which cases should count as an N+1, can be wrong.
-A counterexample that runs is the best kind of issue.
+## What this does not say
+
+**It does not say that queryspy is correct. Most of queryspy is not covered.** A few functions out
+of its 40 or so modules are modelled. These are not:
+
+- how it hooks into SQLAlchemy, and how it reads SQL, values and the source of a loop;
+- how it detects lazy loads, write loops, unused loads and transactions held open. Only what is
+  listed below is modelled of these;
+- its excuses for polling, retries and loops in batches (`_purpose.py`);
+- the pytest plugin, the command line, snapshots and reports.
+
+What is covered is proved about a model of the code, not about the code. The model is compared with
+the Python functions on random cases, and can still be wrong, or answer the wrong question. A
+counterexample that runs is the best kind of issue.
+
+## Versions
+
+A tag here has the number of the queryspy it is about: the proofs in `v0.16.0` are about queryspy
+0.16.0. A version of queryspy without a tag was not checked. If proofs are added for the same
+queryspy, the tag gets a suffix, as in `v0.16.0-2`.
+
+`main` is about queryspy 0.16.0.
+
+## When a repeated query is excused
 
 queryspy does not report a repeated query when it looks like paging, pieces of one list, or
-ranges of one key. This repository models those three rules (`src/queryspy/_batches.py`), before
-and after queryspy 0.14.0, and proves what they get right and wrong. "After 0.15.0" below is
-queryspy at `d312f62`, which is not released yet and has the fixes that came from here.
+ranges of one key (`src/queryspy/_batches.py`). "Never reported" below is about these three rules,
+for whole numbers, and "the source" is what queryspy reads from the code around the query.
 
-"The patch" below is what 0.14.0 changed in them, also in `evidence/fix.patch`. Theorems that
-do not name it hold with and without it, except where the table says "before 0.14.0".
+| Theorem | Says |
+|---|---|
+| `paging_by_offset_is_excused` | Paging by `OFFSET` is never reported |
+| `paging_by_key_is_excused`, `paging_by_two_columns_is_excused` | Nor is paging by a key of one or two columns, unless the source shows a query for each item of a list |
+| `pieces_are_excused` | Nor are pieces of a list without duplicates, when they have 50 keys or the source shows the cut |
+| `ranges_upwards_are_excused`, `ranges_downwards_are_excused` | Nor are ranges of a primary key, read in either direction |
+| `a_longer_loop_is_still_reported`, `a_longer_loop_by_two_columns_is_still_reported` | A loop by a key that is reported stays so however much longer it runs |
+| `two_items_are_reported` | Two keys less than a page apart are reported when the source shows a query for each item, for pages under 50 rows |
+| `two_items_against_their_way_are_reported` | So are two keys that go against their comparison in a loop over a list, unless they are exactly one page apart |
 
-## The excuse rules
+What the rules get wrong, or cannot know:
 
 | Theorem | Says |
 |---|---|
 | `excuses_an_n_plus_one` | Any rule that sees only queries and answers excuses some N+1 too |
-| `two_items_are_excused` | Before 0.14.0, two runs with any two different keys always passed as paging |
+| `two_items_with_large_pages_are_excused` | Any two keys pass for pages of 50 rows or more, if the second lies where the next page would |
+| `two_offsets_are_excused` | So do any two offsets |
 | `two_lists_are_excused` | Two lists without a common key pass as pieces once one has 50 keys |
-| `pieces_with_a_duplicate_are_reported` | Before 0.14.0, one duplicate key got a list cut in pieces reported |
-| `ranges_downwards_are_reported` | Before 0.14.0, ranges read from high to low were always reported |
-| `paging_by_two_columns_is_reported` | One example of paging by two columns that is reported |
-| `paging_by_key_is_excused`, `paging_by_offset_is_excused` | Paging by `OFFSET`, or by a whole-number key without duplicates, is never reported |
-| `pieces_are_excused`, `ranges_upwards_are_excused` | Nor are ranges going up, or pieces of a list without duplicates when they have 50 keys or the source shows the cut |
-| `two_items_are_reported_with_patch` | With the patch, the source decides about two keys less than a page apart, for pages under 50 rows |
-| `two_items_with_large_pages_are_excused` | The patch changes nothing for pages of 50 rows or more |
-| `two_offsets_are_excused` | Nor for two different offsets |
-| `planned_pages_with_a_short_tail_are_reported_with_patch` | What the patch costs: one example of paging that it starts to report |
+| `planned_pages_with_a_short_tail_are_reported` | One example of paging that is reported |
 
-After 0.15.0 (`QuerySpyRules/Rows.lean`), queryspy also looks at which way the comparison goes,
-and takes the values of `(customer, line) > (5, 2)` for one position:
+`evidence/cases.out` has the verdicts of queryspy on code that runs.
+
+## Splitting a group
+
+queryspy counts apart what runs in different steps, requests and tasks. That can miss a finding.
+Whether it can add one depends on the rules above.
 
 | Theorem | Says |
 |---|---|
-| `paging_by_two_columns_is_excused` | Paging by two whole-number columns is never reported, whatever the rows |
-| `a_longer_loop_by_two_columns_is_still_reported` | A loop by two columns that is reported stays so however much longer it runs |
-| `paging_by_key_is_excused_now` | Paging by one key is still never reported |
-| `pages_that_end_alike_were_reported`, `moments_are_no_pages` | One example each of what 0.14.0 got wrong |
-
-The two on paging are for queries that the source does not show to be asked from each item of a
-list.
-
-In the model, `fixed := false` is queryspy before 0.14.0 and `fixed := true` is 0.14.0.
-`evidence/cases.out` has the verdicts of 0.14.0 on code that runs.
-
-## Splitting and growing a group
-
-`_steps.py` says that telling queries apart "may miss a finding, and cannot invent one".
-
-| Theorem | Says |
-|---|---|
-| `a_part_of_the_pages_is_excused`, `a_part_of_the_pieces_is_excused` | True for pages by one key, and for pieces of a list |
-| `a_part_of_the_ranges_is_reported` | **Not true** for ranges of a key: every other one of four excused ranges is reported |
-| `a_part_of_a_partition_is_one`, `a_partition_covers_the_rule` | A rule that allows gaps makes it true, and still excuses all that 0.14.0 does |
-| `a_longer_loop_is_still_reported` | A loop by one key that is reported stays so however much longer it runs |
-| `two_columns_can_hide_a_loop` | **Not true** by two columns in 0.14.0: a fourth query can hide the first three. Fixed after 0.15.0 |
+| `a_part_of_the_pages_is_excused`, `a_part_of_the_pieces_is_excused` | It adds none for pages by one key that go the way of their comparison, nor for pieces of a list |
+| `a_part_of_the_ranges_is_reported`, `a_part_of_planned_pages_is_reported` | It can for ranges of a key, and for planned pages read from the last to the first: every other one is reported |
+| `a_part_of_a_partition_is_one`, `a_partition_covers_the_rule` | A rule for ranges that allows gaps would never add one, and would excuse all that queryspy does. queryspy documents the limit instead |
 
 ## What is kept between queries
 
-Each error is a small case that Lean checks, and each fix is proved for all cases. The errors
-were also seen in queryspy 0.14.0 itself, with a real database. After 0.15.0 all are fixed.
-
-| Part | The error in 0.14.0 | What is proved |
+| Part | Theorem | Says |
 |---|---|---|
-| `ignore()` blocks of several tasks, for threads | `the_wrong_block_is_dropped` | `threads_see_what_is_open`: with the fix, in any order of opening and closing |
-| A flush inside a flush | `a_flush_inside_a_flush_is_forgotten` | `restoring_is_right`: with the fix, however blocks are nested |
-| A savepoint that has ended | `a_savepoint_that_ended_is_still_named` | The same |
-| What no test reads | `a_column_that_was_read_is_reported` | `reported_is_read_by_no_test`, and `fix_keeps_what_is_unread`: the fix loses no report. `workers_do_not_matter`: nor does it matter which worker ran which test |
-| The threshold | `a_higher_threshold_reports_more` | `a_higher_threshold_reports_less`, with the fix |
-| The baseline | None found | `whole_update_settles`, `part_update_settles`, `pruning_makes_nothing_new`, `pruning_is_complete`, `a_new_loop_is_new` |
-| `assert_constant_queries()` | None. From no item to one, a query per item is not found | `an_n_plus_one_is_found`, `a_constant_statement_is_quiet` |
+| `ignore()` blocks of several tasks, for threads | `threads_see_what_is_open` | A thread is told of the blocks that are open, in whatever order they open and close |
+| Flushes | `each_statement_has_its_flush` | Each statement counts with the innermost flush around it, however flushes are nested |
+| What no test reads | `reported_is_read_by_no_test`, `workers_do_not_matter` | What is reported was read by no test, and it does not matter which worker ran which test |
+| The threshold | `a_higher_threshold_reports_less` | A higher threshold never adds a finding |
+| The baseline | `whole_update_settles`, `part_update_settles`, `pruning_makes_nothing_new`, `pruning_is_complete`, `a_new_loop_is_new` | After an update the same run finds nothing new, pruning takes out what is gone and nothing that the run needs, and a new loop is found where the file names the loops of that place |
+| `assert_constant_queries()` | `an_n_plus_one_is_found`, `a_constant_statement_is_quiet`, `from_nothing_to_one_is_not_enough` | From one item to more, a query per item is found, and from none to one it is not |
 
-## What is not proved
+## Errors found in queryspy
+
+Each is a theorem in the tag of the last version that has the error. All are fixed in 0.16.0.
+
+| Error | Theorem | In |
+|---|---|---|
+| Two items always passed for pages | `two_items_are_excused` | before 0.14.0, in tag [`v0.14.0`](https://github.com/sqla-native/queryspy-proofs/tree/v0.14.0) |
+| One key that comes twice got the pieces of a list reported | `pieces_with_a_duplicate_are_reported` | the same |
+| Ranges read downwards were reported | `ranges_downwards_are_reported` | the same |
+| A loop over moments a day apart passed for pages | `moments_are_no_pages` | 0.14.0, in tag [`v0.15.0`](https://github.com/sqla-native/queryspy-proofs/tree/v0.15.0) |
+| Pages by two columns that end alike were reported | `paging_by_two_columns_is_reported` | [`v0.15.0`](https://github.com/sqla-native/queryspy-proofs/tree/v0.15.0) |
+| One more query could hide a loop by two columns | `two_columns_can_hide_a_loop` | the same |
+| Threads went by the wrong `ignore()` block | `the_wrong_block_is_dropped` | the same |
+| A flush inside a flush ended the outer one | `a_flush_inside_a_flush_is_forgotten` | the same |
+| A savepoint that had ended still excused writes | `a_savepoint_that_ended_is_still_named` | the same |
+| A column that a test read was reported as unused | `a_column_that_was_read_is_reported` | the same |
+| A higher threshold could add a finding | `a_higher_threshold_reports_more` | the same |
+
+## Limits of the models
 
 - Values are integers. Text keys, dates and values that cannot be compared are left out.
-- How values are read from a statement, and how the source of a loop is read (`_purpose.py`:
-  polling, sleeping loops, list cutters), are not modelled. The source's answer is an input.
-- The models are compared with the Python functions on random cases, not proved equal to them.
-  `isPartition` is a proposal, and queryspy does not have it: it documents the limit instead.
-  The model of `assert_constant_queries()` is not compared: it is one line.
+- What queryspy reads from the source of a loop is an input: whether that is right is not checked.
+- A flush that a listener refuses to begin is left out. Which savepoint is open is taken from
+  SQLAlchemy.
+- The model of `assert_constant_queries()` is not compared with the code: it is one line.
 
 ## Checks
 
     lake build
-    PYTHONPATH=<queryspy>/src python evidence/compare.py .lake/build/bin/rules 0
-    PYTHONPATH=<queryspy>/src python evidence/cases.py
+    PYTHONPATH=<queryspy>/src python evidence/compare.py .lake/build/bin/rules
     PYTHONPATH=<queryspy>/src python evidence/compare_states.py .lake/build/bin/states
-
-Use `0` for a queryspy before 0.14.0, `1` for 0.14.0 and `2` for the one after 0.15.0.
-`compare_states.py` knows the last two.
+    PYTHONPATH=<queryspy>/src python evidence/cases.py
 
 queryspy does not need any of this to be installed or used.
 

@@ -2,9 +2,8 @@ import QuerySpyRules.Chunks
 /-!
 # Splitting a group
 
-queryspy counts repeats within each step of a test, and apart for each request and task. Its
-source says of that: "a wrong step may miss a finding, and cannot invent one"
-(`_steps.py`, 0.14.0). For this, whatever excuses a group has to excuse each part of it too.
+queryspy counts repeats within each step of a test, and apart for each request and task. That can
+miss a finding. For it never to add one, whatever excuses a group has to excuse each part of it too.
 A longer run is the same question the other way round: what came first is a part of it.
 -/
 
@@ -60,6 +59,14 @@ theorem dropLast_sublist {part whole : List α} (h : part.Sublist whole) :
   rw [List.tail_reverse, List.tail_reverse] at this
   exact List.reverse_sublist.1 this
 
+theorem pairs_prefix (part rest : List α) : pairs part <+: pairs (part ++ rest) := by
+  induction part with
+  | nil => simp
+  | cons x part ih =>
+    cases part with
+    | nil => simp
+    | cons y part => simpa using ih
+
 /-! ## Pages -/
 
 def goesUp (size : Int) (p : Int × Int) : Bool := p.1 < p.2 && p.1 + size ≤ p.2
@@ -110,46 +117,106 @@ theorem isCursor_sublist (size : Int) {part whole : List Int}
   exact ⟨oneWay_sublist h hw.1, apart_sublist size (dropLast_sublist h)
     (oneWay_sublist (List.dropLast_sublist _) hw.1) hw.2⟩
 
+theorem up_ends (a b : Int) (l : List Int)
+    (h : (pairs (a :: b :: l)).all (fun p => p.1 < p.2) = true) : a < (a :: b :: l).getLastD 0 := by
+  rw [pairs_all_iff _ (by simp; omega)] at h
+  have := (List.pairwise_cons.1 h).1 _ (List.getLast_mem (l := b :: l) (by simp))
+  rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast (by simp)]
+  simpa [List.getLast_cons] using this
+
+theorem down_ends (a b : Int) (l : List Int)
+    (h : (pairs (a :: b :: l)).all (fun p => p.1 > p.2) = true) : (a :: b :: l).getLastD 0 < a := by
+  rw [pairs_all_iff _ (by simp; omega)] at h
+  have := (List.pairwise_cons.1 h).1 _ (List.getLast_mem (l := b :: l) (by simp))
+  rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast (by simp)]
+  simpa [List.getLast_cons] using this
+
+theorem isAgainst_iff (a : Int) (l : List Int) (way : Int) : isAgainst (a :: l) way = true ↔
+    (0 < way ∧ (a :: l).getLastD 0 < a) ∨ (way < 0 ∧ a < (a :: l).getLastD 0) := by
+  unfold isAgainst
+  show (if 0 < way then decide ((a :: l).getLastD 0 < a)
+    else (decide (way < 0) && decide (a < (a :: l).getLastD 0))) = true ↔ _
+  by_cases h : 0 < way
+  · rw [ite_eq_left h, decide_eq_true_eq]; omega
+  · rw [ite_eq_right h, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]; omega
+
+/-- A part goes the same way as the whole. -/
+theorem isAgainst_sublist (way a b a' b' : Int) (l l' : List Int)
+    (h : (a' :: b' :: l').Sublist (a :: b :: l)) (hone : movesOneWay (a :: b :: l) = true)
+    (hp : isAgainst (a' :: b' :: l') way = true) : isAgainst (a :: b :: l) way = true := by
+  simp only [movesOneWay, Bool.or_eq_true] at hone
+  rw [isAgainst_iff] at hp ⊢
+  rcases hone with hup | hdown
+  · have h1 := up_ends _ _ _ hup
+    have h2 := up_ends _ _ _ (all_sublist _ (by simp; omega) h hup)
+    omega
+  · have h1 := down_ends _ _ _ hdown
+    have h2 := down_ends _ _ _ (all_sublist _ (by simp; omega) h hdown)
+    omega
+
+theorem ne_of_oneWay (a b : Int) (l : List Int) (h : movesOneWay (a :: b :: l) = true) : a ≠ b := by
+  simp [movesOneWay] at h; omega
+
 /-- **Pages can be split.** Any two or more of the pages that are excused together are
-excused on their own, before and in 0.14.0. -/
-theorem a_part_of_the_pages_is_excused (fixed perItem : Bool) (size a b a' b' : Int)
+excused on their own, if they do not go against their own comparison. -/
+theorem a_part_of_the_pages_is_excused (perItem overItems : Bool) (way size a b a' b' : Int)
     (l l' : List Int) (hs : 2 ≤ size) (hab : a ≠ b)
     (h : (a' :: b' :: l').Sublist (a :: b :: l))
-    (hw : isWalk fixed perItem ((a :: b :: l).map (afterKey size)) = true) :
-    isWalk fixed perItem ((a' :: b' :: l').map (afterKey size)) = true := by
-  rw [isWalk_afterKey fixed perItem size a b l hs hab] at hw
-  rw [Bool.and_eq_true] at hw
+    (hway : (isAgainst (a :: b :: l) way && overItems) = false)
+    (hw : isWalk perItem overItems [way] ((a :: b :: l).map (afterKey size)) = true) :
+    isWalk perItem overItems [way] ((a' :: b' :: l').map (afterKey size)) = true := by
+  rw [isWalk_afterKey perItem overItems way size a b l hs hab, isWalkByKey, hway] at hw
+  simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true] at hw
   have hc := isCursor_sublist size h hw.1
   have hone : movesOneWay (a :: b :: l) = true := by
     have := hw.1; simp only [isCursor, Bool.and_eq_true] at this; exact this.1
-  have hne : a' ≠ b' := by
-    have := oneWay_sublist h hone
-    simp [movesOneWay] at this
-    omega
-  rw [isWalk_afterKey fixed perItem size a' b' l' hs hne, hc, Bool.true_and]
+  have hway' : (isAgainst (a' :: b' :: l') way && overItems) = false := by
+    cases ho : overItems
+    · simp
+    · rw [Bool.and_true]
+      rw [ho, Bool.and_true] at hway
+      exact Bool.eq_false_iff.2 fun hp =>
+        Bool.eq_false_iff.1 hway (isAgainst_sublist way a b a' b' l l' h hone hp)
+  rw [isWalk_afterKey perItem overItems way size a' b' l' hs
+    (ne_of_oneWay _ _ _ (oneWay_sublist h hone)), isWalkByKey, hway', hc, Bool.true_and]
   have h2 := hw.2
-  simp only [Bool.or_eq_true] at h2 ⊢
-  exact h2.imp (Or.imp (Or.imp id (apart_sublist size h hone)) id) id
+  simp only [Bool.or_eq_true, Bool.false_eq_true, ite_false] at h2 ⊢
+  exact h2.imp (Or.imp (apart_sublist size h hone) id) id
+
+/-- **The exception.** Planned pages read from the last one to the first are excused. Every other
+one of them is not: they are two pages apart, and only steps of one page are taken for planned. -/
+theorem a_part_of_planned_pages_is_reported :
+    let pages (starts : List Int) := isWalk true true [1] (starts.map (afterKey 100))
+    pages [300, 200, 100, 0] = true ∧ pages [300, 100] = false ∧ pages [200, 0] = false := by
+  decide +kernel
 
 /-- **More pages hide nothing.** A loop by one key that is reported stays reported however
 much longer it runs. -/
-theorem a_longer_loop_is_still_reported (fixed perItem : Bool) (size a b : Int)
+theorem a_longer_loop_is_still_reported (perItem overItems : Bool) (way size a b : Int)
     (l more : List Int) (hs : 2 ≤ size) (hab : a ≠ b)
-    (h : isWalk fixed perItem ((a :: b :: l).map (afterKey size)) = false) :
-    isWalk fixed perItem ((a :: b :: (l ++ more)).map (afterKey size)) = false := by
+    (h : isWalk perItem overItems [way] ((a :: b :: l).map (afterKey size)) = false) :
+    isWalk perItem overItems [way] ((a :: b :: (l ++ more)).map (afterKey size)) = false := by
   rw [Bool.eq_false_iff] at h ⊢
-  exact fun hw => h (a_part_of_the_pages_is_excused fixed perItem size a b a b (l ++ more) l hs hab
-    (by simp) hw)
-
-/-- **By two columns, more can hide it.** The next ten rows after each of three lines of
-customer 1 are reported. With a line of customer 2 after them, all four are excused, unless
-the source shows that the loop starts from its items. -/
-theorem two_columns_can_hide_a_loop :
-    let after (k : List Int) : Run := { limit := some 10, bounds := k, afterARow := true }
-    let three := [[1, 10], [1, 11], [1, 12]].map after
-    ∀ fixed, isWalk fixed false three = false ∧
-      isWalk fixed false (three ++ [after [2, 5]]) = true := by
-  decide +kernel
+  intro hw
+  apply h
+  have hsub : (a :: b :: l).Sublist (a :: b :: (l ++ more)) := by simp
+  by_cases hway : (isAgainst (a :: b :: (l ++ more)) way && overItems) = false
+  · exact a_part_of_the_pages_is_excused perItem overItems way size a b a b _ l hs hab hsub hway hw
+  · rw [Bool.not_eq_false] at hway
+    rw [isWalk_afterKey _ _ _ _ _ _ _ hs hab, isWalkByKey] at hw ⊢
+    simp only [hway, ite_true, Bool.and_eq_true] at hw
+    have hall : (pairs (a :: b :: l)).all
+        (fun p => decide (((p.2 - p.1).natAbs : Int) = size)) = true := by
+      rw [List.all_eq_true]
+      exact fun p hp => List.all_eq_true.1 hw.2 p ((pairs_prefix _ more).subset hp)
+    have hapart : (pairs (a :: b :: l)).all (isPageApart size) = true := by
+      rw [List.all_eq_true] at hall ⊢
+      intro p hp
+      have := hall p hp
+      simp only [decide_eq_true_eq] at this
+      simp [isPageApart, this]
+    rw [isCursor_sublist size hsub hw.1, hapart, hall]
+    simp
 
 /-! ## Pieces of a list -/
 
@@ -219,11 +286,11 @@ theorem flatten_sublist {part whole : List (List α)} (h : part.Sublist whole) :
   | cons_cons a _ ih => exact ih.append_left a
 
 /-- **Pieces can be split.** Any two or more of the pieces that are excused together are
-excused on their own, before and in 0.14.0. -/
-theorem a_part_of_the_pieces_is_excused (fixed isSplit : Bool) {part whole : List (List Int)}
+excused on their own. -/
+theorem a_part_of_the_pieces_is_excused (isSplit : Bool) {part whole : List (List Int)}
     (h : part.Sublist whole) (h2 : 2 ≤ part.length)
-    (hw : chunksOfOneList fixed isSplit whole = true) :
-    chunksOfOneList fixed isSplit part = true := by
+    (hw : chunksOfOneList isSplit whole = true) :
+    chunksOfOneList isSplit part = true := by
   have h2' : 2 ≤ whole.length := Nat.le_trans h2 h.length_le
   have hsize := h.map List.length
   have iw := sizes_iff (whole.map List.length) (by simpa using h2')
@@ -247,20 +314,20 @@ theorem a_part_of_the_pieces_is_excused (fixed isSplit : Bool) {part whole : Lis
     · simp only [distinct_length_lt_iff, hdup, not_false_eq_true, ite_true] at hw
       simp only [decide_false, Bool.not_true, Bool.or_false, Bool.false_eq_true, ite_false,
         Bool.and_eq_true] at hw
-      simp only [hw.1.1, hw.1.2, hw.2, Bool.true_and, Bool.true_or, decide_false,
+      simp only [hw.1, hw.2, Bool.true_and, Bool.true_or, decide_false,
         Bool.not_true, Bool.or_false, Bool.false_eq_true, ite_false, ite_self]
   · simp only [Bool.not_eq_true] at heq
     simp only [heq, Bool.not_false, Bool.or_true, ite_true] at hw; cases hw
 
 /-! ## Ranges of a key -/
 
-/-- **The error.** Four ranges are excused. Two workers take every other one, and what each
+/-- **The limit.** Four ranges are excused. Two workers take every other one, and what each
 of them asks for is reported. -/
 theorem a_part_of_the_ranges_is_reported :
     let ranges := (rangesFrom 100 4 0).map withRange
-    isSplitByKey true ranges = true ∧
-      isSplitByKey true [ranges[0], ranges[2]] = false ∧
-      isSplitByKey true [ranges[1], ranges[3]] = false := by
+    isSplitByKey ranges = true ∧
+      isSplitByKey [ranges[0], ranges[2]] = false ∧
+      isSplitByKey [ranges[1], ranges[3]] = false := by
   decide +kernel
 
 def KeyRange.size (r : KeyRange) : Int := r.high - r.low
@@ -273,7 +340,7 @@ def isAbove (size : Int) (p : KeyRange × KeyRange) : Bool :=
 def isBelow (size : Int) (p : KeyRange × KeyRange) : Bool :=
   p.2.low ≤ p.2.high && p.2.high ≤ p.1.low && decide (size ∣ p.1.high - p.2.high)
 
-/-- The proposal: ranges of one size, except for a shorter last one, with gaps allowed. -/
+/-- What would do away with it: ranges of one size, except for a shorter last one, with gaps allowed. -/
 def isPartition (rs : List KeyRange) : Bool :=
   match rs with
   | [] => false
@@ -314,16 +381,16 @@ theorem a_part_of_a_partition_is_one {part whole : List KeyRange} (h : part.Subl
     simp only [List.all_eq_true] at up down
     exact hstep.imp up down
 
-/-- **Nothing is lost.** What 0.14.0 excuses is still excused, for ranges that are not upside
+/-- **Nothing is lost.** What queryspy excuses is still excused, for ranges that are not upside
 down. -/
 theorem a_partition_covers_the_rule (rs : List KeyRange) (h2 : 2 ≤ rs.length)
     (hpk : ∀ r ∈ rs, r.isPrimaryKey = true) (hr : ∀ r ∈ rs, r.low ≤ r.high)
-    (h : rangesOfOneKey true rs = true) : isPartition rs = true := by
+    (h : rangesOfOneKey rs = true) : isPartition rs = true := by
   match rs, h2 with
   | a :: b :: l, _ =>
     have hlast : (a :: b :: l).getLast? = some ((a :: b :: l).getLast (by simp)) :=
       List.getLast?_eq_some_getLast _
-    simp only [rangesOfOneKey, hlast, Bool.and_eq_true, decide_eq_true_eq, Bool.true_and,
+    simp only [rangesOfOneKey, hlast, Bool.and_eq_true, decide_eq_true_eq,
       Bool.or_eq_true] at h
     obtain ⟨⟨⟨⟨-, hs⟩, heq⟩, hle⟩, hstep⟩ := h
     have hd : ∀ r ∈ (a :: b :: l).dropLast, r.size = a.size := by

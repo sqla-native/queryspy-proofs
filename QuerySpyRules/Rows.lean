@@ -1,102 +1,11 @@
 import QuerySpyRules.Splitting
 /-!
-# Paging after 0.15.0
+# Paging by two columns
 
-`_is_walk`, `_is_walk_by_key` and `_moves_on` in `_batches.py`, commit `d312f62`. Two things
-are new. The comparison says which way pages go, and a loop over items whose values go the other
-way is no walk. And the values of `(customer, line) > (5, 2)` are judged as one position.
+`(customer, line) > (5, 2)` is one position, and the rule judges its values together.
 -/
 
 namespace QuerySpy
-
-/-! ## The rule -/
-
-/-- `way` is 1 after `id > 5`, -1 after `id < 5`, and 0 where that is not clear. -/
-def isAgainst (c : List Int) (way : Int) : Bool :=
-  let first := c.headD 0
-  let last := c.getLastD 0
-  if 0 < way then last < first else way < 0 && first < last
-
-/-- `overItems` is what queryspy reads from the source: the loop goes over items. -/
-def isWalkByKey (way : Int) (c : List Int) (size : Int) (perItem overItems : Bool) : Bool :=
-  isCursor c size &&
-    if isAgainst c way && overItems then
-      (pairs c).all fun p => ((p.2 - p.1).natAbs : Int) = size
-    else (pairs c).all (isPageApart size) || decide (50 ≤ size) || !perItem
-
-/-- Only the last value moves from one row to the next. -/
-def staysWithin (p : List Int × List Int) : Bool := p.1.dropLast == p.2.dropLast
-def lastValues (p : List Int × List Int) : Int × Int := (p.1.getLastD 0, p.2.getLastD 0)
-
-def movesOnAsRows (rows : List (List Int)) (size : Int) : Bool :=
-  let first := rows.map (·.headD 0)
-  let within := ((pairs rows).filter staysWithin).map lastValues
-  ((pairs first).all (fun p => p.1 ≤ p.2) || (pairs first).all (fun p => p.1 ≥ p.2)) &&
-    (pairs rows).all (fun p => p.1 != p.2) &&
-    (within.all (fun p => p.1 < p.2) || within.all (fun p => !decide (p.1 < p.2))) &&
-    (((pairs rows).dropLast.filter staysWithin).map lastValues).all (isPageApart size)
-
-/-- The rule of `d312f62`. `ways` has the way of each of the bounds. -/
-def isWalkNow (perItem overItems : Bool) (ways : List Int) (runs : List Run) : Bool :=
-  match (runs.map Run.limit).head? with
-  | some (some size) =>
-    if size < 2 then false
-    else if !allEqual (runs.map Run.limit) || !allEqual (runs.map Run.lists) then false
-    else if !allEqual (runs.map Run.offset) then
-      allEqual (runs.map Run.bounds) &&
-        ((offsetCursor (runs.map Run.offset)).map (isCursor · size)).getD false
-    else
-      let bounds := columns (runs.map Run.bounds)
-      let afterARow := (runs.map Run.afterARow).headD false
-      let asRows (places : List Nat) :=
-        afterARow &&
-          movesOnAsRows (runs.map fun r => places.map fun i => r.bounds.getD i 0) size &&
-          (decide (50 ≤ size) || !perItem)
-      match (List.range bounds.length).filter fun i => !allEqual (bounds.getD i []) with
-      | [] => false
-      | [i] =>
-        if afterARow && ways.getD i 0 == 0 && (ways.drop (i + 1)).contains 0 then
-          asRows [i, i + 1]
-        else isWalkByKey (ways.getD i 0) (bounds.getD i []) size perItem overItems
-      | places => asRows places
-  | _ => false
-
-/-! ## One key -/
-
-/-- **No false alarm.** A pager that goes on after the last key of each page is excused, also
-where the source shows a loop over items. -/
-theorem paging_by_key_is_excused_now (overItems : Bool) (keys : List Int) (size : Nat)
-    (hkeys : keys.Pairwise (· < ·)) (fuel : Nat) (k : Int) :
-    isWalkByKey 1 (cursors keys size fuel k) size false overItems = true := by
-  obtain ⟨h1, h2⟩ := cursors_steps keys size hkeys fuel k
-  have hup := (pairs_all_iff (fun p : Int × Int => decide (p.1 < p.2))
-    (by simp; omega) _).1 (by simpa using h1)
-  have ha : isAgainst (cursors keys size fuel k) 1 = false := by
-    cases hc : cursors keys size fuel k with
-    | nil => rfl
-    | cons a l =>
-      rw [hc] at hup
-      have : a ≤ (a :: l).getLastD 0 := by
-        cases l with
-        | nil => simp
-        | cons b l =>
-          have hm : (b :: l).getLast (by simp) ∈ b :: l := List.getLast_mem _
-          have := (List.pairwise_cons.1 hup).1 _ hm
-          simp only [decide_eq_true_eq] at this
-          rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast (by simp)]
-          simpa [List.getLast_cons] using Int.le_of_lt this
-      show (if (0 : Int) < 1 then decide ((a :: l).getLastD 0 < a) else _) = false
-      rw [ite_eq_left (by decide)]; exact decide_eq_false (by omega)
-  simp [isWalkByKey, ha, isCursor, movesOneWay, fullPages, h1, h2]
-
-/-- **The error that 0.15.0 fixed**, in short: what was the state at the end of each of three days?
-The times are a day apart, more than a page, so 0.14.0 took them for pages. -/
-theorem moments_are_no_pages :
-    let days : List Int := [86400, 172800, 259200]
-    isWalk true false (days.map (afterKey 41)) = true ∧
-      isWalkByKey (-1) days 41 false true = false := by decide +kernel
-
-/-! ## Two columns -/
 
 abbrev Row := Int × Int
 
@@ -105,7 +14,7 @@ def afterRow (size : Int) (r : Row) : Run :=
   { limit := some size, bounds := [r.1, r.2], afterARow := true }
 
 def isWalkByRow (size : Int) (perItem overItems : Bool) (rows : List Row) : Bool :=
-  isWalkNow perItem overItems [0, 0] (rows.map (afterRow size))
+  isWalk perItem overItems [0, 0] (rows.map (afterRow size))
 
 theorem columns_rows (size : Int) (a : Row) (l : List Row) :
     columns (((a :: l).map (afterRow size)).map Run.bounds) =
@@ -146,7 +55,7 @@ theorem isWalkByRow_eq (size : Int) (hs : 2 ≤ size) (perItem overItems : Bool)
       = (a :: l).map fun r => [r.1, r.2] := by
     rw [List.map_map]; rfl
   have h2 : ¬ size < 2 := by omega
-  unfold isWalkByRow isWalkNow
+  unfold isWalkByRow isWalk
   simp only [hh, h2, hl, hi, ho, columns_rows, hr, ite_false, Bool.not_true, Bool.or_self,
     Bool.false_eq_true]
   have hrange : List.range [(a :: l).map (·.1), (a :: l).map (·.2)].length = [0, 1] := rfl
@@ -258,8 +167,7 @@ theorem isWalkByRow_iff (size : Int) (hs : 2 ≤ size) (perItem overItems : Bool
     simp only [h, false_and, or_false, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true',
       Bool.false_eq_true]
 
-/-- **More queries hide nothing.** What two columns could do in 0.14.0
-(`two_columns_can_hide_a_loop`) is over: a loop that is reported stays so, however it goes on. -/
+/-- **More queries hide nothing.** A loop that is reported stays so, however it goes on. -/
 theorem a_longer_loop_by_two_columns_is_still_reported (size : Int) (hs : 2 ≤ size)
     (perItem overItems : Bool) (a b : Row) (l more : List Row)
     (h : isWalkByRow size perItem overItems (a :: b :: l) = false) :
@@ -269,15 +177,7 @@ theorem a_longer_loop_by_two_columns_is_still_reported (size : Int) (hs : 2 ≤ 
   apply h
   rw [List.cons_append, List.cons_append, isWalkByRow_iff size hs] at hw
   rw [isWalkByRow_iff size hs]
-  have hp : ∀ part rest : List Row, pairs part <+: pairs (part ++ rest) := by
-    intro part rest
-    induction part with
-    | nil => simp
-    | cons x part ih =>
-      cases part with
-      | nil => simp
-      | cons y part => simpa using ih
-  have h1 := hp (a :: b :: l) more
+  have h1 := pairs_prefix (a :: b :: l) more
   rw [List.cons_append, List.cons_append] at h1
   have hs1 := h1.subset
   have hs2 : (pairs (a :: b :: l)).dropLast ⊆ (pairs (a :: b :: (l ++ more))).dropLast :=
@@ -412,11 +312,5 @@ theorem paging_by_two_columns_is_excused (overItems : Bool) (keys : List Row) (s
     · have := h1 p hp; rw [he] at this; unfold rowLt at this; omega
     · have := h1 p hp; unfold rowLt at this; omega
     · simpa [he] using List.all_eq_true.1 h2 p hp
-
-/-- The same pager in 0.15.0, on five customers with two lines each. -/
-theorem pages_that_end_alike_were_reported :
-    let rows : List Row := [(1, 2), (2, 2), (3, 2), (4, 2), (5, 2)]
-    isWalk true false (rows.map (afterRow 2)) = false ∧ isWalkByRow 2 false false rows = true := by
-  decide +kernel
 
 end QuerySpy

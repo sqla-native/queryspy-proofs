@@ -42,12 +42,10 @@ theorem filterMap_single {α : Type} (l : List α) :
   | cons a l ih => rw [List.map_cons, List.filterMap_cons]; simpa using ih
 
 /-- The rule on pages by one key, in terms of the cursors alone. -/
-theorem isWalk_afterKey (fixed perItem : Bool) (size a b : Int) (l : List Int)
+theorem isWalk_afterKey (perItem overItems : Bool) (way size a b : Int) (l : List Int)
     (hs : 2 ≤ size) (hab : a ≠ b) :
-    isWalk fixed perItem ((a :: b :: l).map (afterKey size)) =
-      (isCursor (a :: b :: l) size &&
-        ((!fixed || (pairs (a :: b :: l)).all (isPageApart size)) ||
-          decide (50 ≤ size) || !perItem)) := by
+    isWalk perItem overItems [way] ((a :: b :: l).map (afterKey size)) =
+      isWalkByKey way (a :: b :: l) size perItem overItems := by
   have hl : allEqual (((a :: b :: l).map (afterKey size)).map Run.limit) = true := by
     rw [List.map_map]; exact allEqual_map_const _ (some size) _ (by simp [afterKey])
   have hi : allEqual (((a :: b :: l).map (afterKey size)).map Run.lists) = true := by
@@ -66,9 +64,14 @@ theorem isWalk_afterKey (fixed perItem : Bool) (size a b : Int) (l : List Int)
   have hne : allEqual (a :: b :: l) = false := by simp [allEqual, Ne.symm hab]
   have hh : (((a :: b :: l).map (afterKey size)).map Run.limit).head? = some (some size) := rfl
   have h2 : ¬ size < 2 := by omega
+  have hr : (((a :: b :: l).map (afterKey size)).map Run.afterARow).headD false = false := rfl
   unfold isWalk
-  simp only [hh, h2, hl, hi, ho, hc, hne, List.filter, ite_false, Bool.not_true, Bool.not_false,
-    Bool.or_self, Bool.false_eq_true]
+  simp only [hh, h2, hl, hi, ho, hc, hr, ite_false, Bool.not_true, Bool.or_self,
+    Bool.false_eq_true]
+  have hrange : List.range [a :: b :: l].length = [0] := rfl
+  rw [hrange]
+  simp only [List.filter, List.getD_cons_zero, hne, Bool.not_false, Bool.false_and,
+    Bool.false_eq_true, ite_false]
 
 /-! ## Two items are always taken for pages -/
 
@@ -81,37 +84,40 @@ theorem isCursor_two (a b size : Int) (h : a ≠ b) : isCursor [a, b] size = tru
   simp only [isCursor, movesOneWay, fullPages, pairs_cons, pairs_one]
   simp; omega
 
-/-- **The gap.** Two runs with any two different keys are excused, even when the source says
-that the loop goes over items. -/
-theorem two_items_are_excused (perItem : Bool) (size a b : Int) (hs : 2 ≤ size) (h : a ≠ b) :
-    isWalk false perItem [afterKey size a, afterKey size b] = true := by
-  have := isWalk_afterKey false perItem size a b [] hs h
-  simpa [isCursor_two a b size h] using this
-
-/-- With the patch, the source decides when the two keys are less than a page apart. -/
-theorem two_items_are_reported_with_patch (size a b : Int) (hs : 2 ≤ size) (h50 : size < 50)
-    (h : a ≠ b) (hnear : ((b - a).natAbs : Int) < size) :
-    isWalk true true [afterKey size a, afterKey size b] = false := by
-  have := isWalk_afterKey true true size a b [] hs h
+/-- The source decides when the two keys are less than a page apart. -/
+theorem two_items_are_reported (overItems : Bool) (way size a b : Int) (hs : 2 ≤ size)
+    (h50 : size < 50) (h : a ≠ b) (hnear : ((b - a).natAbs : Int) < size) :
+    isWalk true overItems [way] [afterKey size a, afterKey size b] = false := by
+  have := isWalk_afterKey true overItems way size a b [] hs h
   rw [show [afterKey size a, afterKey size b] = [a, b].map (afterKey size) from rfl, this]
   have h1 : ¬ 50 ≤ size := by omega
   have h2 : ¬ size ≤ ((b - a).natAbs : Int) := by omega
-  simp only [pairs_cons, pairs_one, List.all_cons, List.all_nil, isPageApart, h1, h2]
-  simp
+  have h3 : ¬ ((b - a).natAbs : Int) = size := by omega
+  simp [isWalkByKey, isPageApart, h1, h2, h3]
 
-/-- **What the patch leaves.** With pages of 50 or more, two items are excused all the same. -/
-theorem two_items_with_large_pages_are_excused (fixed perItem : Bool) (size a b : Int)
-    (hs : 50 ≤ size) (h : a ≠ b) :
-    isWalk fixed perItem [afterKey size a, afterKey size b] = true := by
-  have := isWalk_afterKey fixed perItem size a b [] (by omega) h
+/-- With pages of 50 or more, two items are excused whatever the source says, if the second lies
+where the next page would. -/
+theorem two_items_with_large_pages_are_excused (perItem overItems : Bool) (way size a b : Int)
+    (hs : 50 ≤ size) (h : a ≠ b) (hway : isAgainst [a, b] way = false) :
+    isWalk perItem overItems [way] [afterKey size a, afterKey size b] = true := by
+  have := isWalk_afterKey perItem overItems way size a b [] (by omega) h
   rw [show [afterKey size a, afterKey size b] = [a, b].map (afterKey size) from rfl, this]
-  simp [isCursor_two a b size h, hs]
+  simp [isWalkByKey, isCursor_two a b size h, hs, hway]
 
-/-- **What the patch costs.** Starts that were worked out in advance, with a last one less
+/-- If it lies the other way, a loop over items is reported whatever the size of a page. Only
+steps of exactly one page may be planned pages, read from the last one to the first. -/
+theorem two_items_against_their_way_are_reported (perItem : Bool) (way size a b : Int)
+    (hs : 2 ≤ size) (h : a ≠ b) (hway : isAgainst [a, b] way = true)
+    (hstep : ((b - a).natAbs : Int) ≠ size) :
+    isWalk perItem true [way] [afterKey size a, afterKey size b] = false := by
+  have := isWalk_afterKey perItem true way size a b [] hs h
+  rw [show [afterKey size a, afterKey size b] = [a, b].map (afterKey size) from rfl, this]
+  simp [isWalkByKey, hway, hstep]
+
+/-- **What this costs.** Starts that were worked out in advance, with a last one less
 than a page after the one before, are paging too. The loop goes over them like over items. -/
-theorem planned_pages_with_a_short_tail_are_reported_with_patch :
-    isWalk false true ([0, 10, 20, 30, 40, 50, 53].map (afterKey 10)) = true ∧
-      isWalk true true ([0, 10, 20, 30, 40, 50, 53].map (afterKey 10)) = false := by
+theorem planned_pages_with_a_short_tail_are_reported :
+    isWalk true true [1] ([0, 10, 20, 30, 40, 50, 53].map (afterKey 10)) = false := by
   decide +kernel
 
 /-! ## Real paging is never reported -/
@@ -203,13 +209,28 @@ theorem cursors_steps (keys : List Int) (size : Nat) (hkeys : keys.Pairwise (· 
           rw [e, pairs_cons, e']
           exact ⟨by simpa [hlt] using ih.1, dropLast_cons_all _ _ _ (fun _ => hstep) ih.2⟩
 
+/-- Going up is going the way of `id > 5`. -/
+theorem not_against_up (a : Int) (l : List Int) (h : (pairs (a :: l)).all (fun p => p.1 < p.2) = true) :
+    isAgainst (a :: l) 1 = false := by
+  have key : a ≤ (a :: l).getLastD 0 := by
+    induction l generalizing a with
+    | nil => simp
+    | cons b l ih =>
+      rw [pairs_cons, List.all_cons, Bool.and_eq_true] at h
+      have h1 : a < b := by simpa using h.1
+      have := ih b h.2
+      rw [List.getLastD_eq_getLast?, List.getLast?_cons_cons, ← List.getLastD_eq_getLast?]
+      omega
+  show (if (0 : Int) < 1 then decide ((a :: l).getLastD 0 < a) else _) = false
+  rw [ite_eq_left (by decide)]; exact decide_eq_false (by omega)
+
 /-- **No false alarm.** Reading a table page by page, by a whole-number key without
-duplicates, is never reported: whatever the gaps in the keys, wherever it starts, and
-however early it stops. With the patch this needs the source not to say otherwise. -/
-theorem paging_by_key_is_excused (fixed : Bool) (keys : List Int) (size : Nat)
+duplicates, is not reported: whatever the gaps in the keys, wherever it starts, and
+however early it stops. This needs the source not to show a query for each item of a list. -/
+theorem paging_by_key_is_excused (overItems : Bool) (keys : List Int) (size : Nat)
     (hkeys : keys.Pairwise (· < ·)) (hs : 2 ≤ size) (fuel : Nat) (k : Int)
     (hmany : 2 ≤ (cursors keys size fuel k).length) :
-    isWalk fixed false ((cursors keys size fuel k).map (afterKey size)) = true := by
+    isWalk false overItems [1] ((cursors keys size fuel k).map (afterKey size)) = true := by
   obtain ⟨h1, h2⟩ := cursors_steps keys size hkeys fuel k
   match hc : cursors keys size fuel k with
   | [] => simp [hc] at hmany
@@ -217,8 +238,8 @@ theorem paging_by_key_is_excused (fixed : Bool) (keys : List Int) (size : Nat)
   | a :: b :: l =>
     rw [hc] at h1 h2
     have hab : a < b := by simpa using (List.all_eq_true.1 h1) (a, b) (by simp)
-    rw [isWalk_afterKey fixed false size a b l (by omega) (by omega)]
-    simp only [isCursor, movesOneWay, fullPages, h1, h2]
+    rw [isWalk_afterKey false overItems 1 size a b l (by omega) (by omega)]
+    simp only [isWalkByKey, isCursor, movesOneWay, fullPages, h1, h2, not_against_up _ _ h1]
     simp
 
 /-- The offsets `start`, `start + size` and so on. -/
@@ -243,9 +264,9 @@ theorem offsets_steps (size : Int) (n : Nat) (start : Int) :
       · exact ih _ p hp
 
 /-- **No false alarm.** Pages by `OFFSET` are never reported, whatever the source says. -/
-theorem paging_by_offset_is_excused (fixed perItem : Bool) (size : Int) (hs : 2 ≤ size)
+theorem paging_by_offset_is_excused (perItem overItems : Bool) (ways : List Int) (size : Int) (hs : 2 ≤ size)
     (n : Nat) (start : Int) :
-    isWalk fixed perItem ((offsets size (n + 2) start).map (atOffset size)) = true := by
+    isWalk perItem overItems ways ((offsets size (n + 2) start).map (atOffset size)) = true := by
   have hst := offsets_steps size (n + 2) start
   have hcur : isCursor (offsets size (n + 2) start) size = true := by
     have h1 : (pairs (offsets size (n + 2) start)).all (fun p => p.1 < p.2) = true := by
@@ -281,19 +302,11 @@ theorem paging_by_offset_is_excused (fixed perItem : Bool) (size : Int) (hs : 2 
     Option.getD_some]
 
 /-- Any two different offsets are excused, less than a page apart as well. -/
-theorem two_offsets_are_excused (fixed perItem : Bool) (size a b : Int) (hs : 2 ≤ size)
-    (h : a ≠ b) : isWalk fixed perItem [atOffset size a, atOffset size b] = true := by
+theorem two_offsets_are_excused (perItem overItems : Bool) (ways : List Int) (size a b : Int)
+    (hs : 2 ≤ size) (h : a ≠ b)  :
+    isWalk perItem overItems ways [atOffset size a, atOffset size b] = true := by
   have h2 : ¬ size < 2 := by omega
   have h3 : (b == a) = false := by simpa using Ne.symm h
   simp [isWalk, allEqual, atOffset, offsetCursor, h2, h3, isCursor_two a b size h]
-
-/-! ## Two columns -/
-
-/-- A false alarm: ten lines in each order, pages of ten, the key being the order and the
-number of the line. The second number is the same at the end of each page. -/
-theorem paging_by_two_columns_is_reported (fixed : Bool) :
-    isWalk fixed false ([[1, 10], [2, 10], [3, 10]].map fun k =>
-      { limit := some 10, bounds := k, afterARow := true }) = false := by
-  cases fixed <;> decide +kernel
 
 end QuerySpy

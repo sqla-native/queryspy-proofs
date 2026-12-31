@@ -15,5 +15,5 @@ ok    want=report got=report   3q  per customer, lists 60,55,40
 ok    want=quiet  got=quiet    3q  key ranges upwards
 ok    want=quiet  got=quiet    3q  key ranges downwards
 WRONG want=report got=quiet    4q  same settings again per item, while with break
-WRONG want=quiet  got=report   6q  paging composite key, first page without WHERE
+ok    want=quiet  got=quiet    6q  paging composite key, first page without WHERE
 ok    want=quiet  got=quiet  101q  plain paging, ids with gaps

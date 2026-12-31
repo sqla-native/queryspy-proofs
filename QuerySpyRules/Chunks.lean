@@ -36,22 +36,12 @@ theorem distinct_length_lt_iff (l : List Int) :
     · simp [distinct, h]; omega
     · simp [distinct, h, ih]
 
-/-! ## One list with a repeated key -/
-
-/-- **A false alarm.** One key that comes twice in the whole list is enough to have its
-pieces reported, whatever their size and whatever the source says. -/
-theorem pieces_with_a_duplicate_are_reported (isSplit : Bool) (chunks : List (List Int))
-    (h : ¬ chunks.flatten.Nodup) : chunksOfOneList false isSplit chunks = false := by
-  have := (distinct_length_lt_iff _).2 h
-  simp only [chunksOfOneList, this]
-  split <;> rfl
-
 /-! ## Two lists -/
 
-theorem isChunked_withList (fixed isSplit : Bool) (a b : List Int) (l : List (List Int))
+theorem isChunked_withList (isSplit : Bool) (a b : List Int) (l : List (List Int))
     (h : a ≠ b) :
-    isChunked fixed isSplit ((a :: b :: l).map withList) =
-      chunksOfOneList fixed isSplit (a :: b :: l) := by
+    isChunked isSplit ((a :: b :: l).map withList) =
+      chunksOfOneList isSplit (a :: b :: l) := by
   have h1 : allEqual (((a :: b :: l).map withList).map
       fun r => (r.limit, r.offset, r.bounds)) = true := by
     rw [List.map_map]; exact allEqual_map_const _ (none, none, []) _ (by simp [withList])
@@ -68,14 +58,14 @@ theorem isChunked_withList (fixed isSplit : Bool) (a b : List Int) (l : List (Li
 
 /-- **The gap.** Two lists without a common key are excused as soon as one of them has 50
 keys. The other may have any other length. -/
-theorem two_lists_are_excused (fixed isSplit : Bool) (a b : List Int)
+theorem two_lists_are_excused (isSplit : Bool) (a b : List Int)
     (hdistinct : (a ++ b).Nodup) (ha : 50 ≤ a.length) (hab : b.length ≤ a.length) :
-    isChunked fixed isSplit [withList a, withList b] = true := by
+    isChunked isSplit [withList a, withList b] = true := by
   have hne : a ≠ b := by
     intro e; subst e
     obtain ⟨x, hx⟩ := List.exists_mem_of_length_pos (l := a) (by omega)
     exact (List.nodup_append.1 hdistinct).2.2 x hx x hx rfl
-  have := isChunked_withList fixed isSplit a b [] hne
+  have := isChunked_withList isSplit a b [] hne
   rw [show [withList a, withList b] = [a, b].map withList from rfl, this]
   have hs : ([a, b].map List.length).mergeSort (· ≥ ·) = [a.length, b.length] := by
     apply List.mergeSort_of_pairwise; simp [hab]
@@ -150,10 +140,10 @@ theorem pairwise_ge_of_steps (size : Nat) (ns : List Nat) (h1 : ∀ n ∈ ns, n 
 
 /-- **No false alarm.** A list without duplicates, cut into pieces of 50 keys or more, is
 never reported. Shorter pieces need the source to show the cut. -/
-theorem pieces_are_excused (fixed isSplit : Bool) (size : Nat) (l : List Int)
+theorem pieces_are_excused (isSplit : Bool) (size : Nat) (l : List Int)
     (hl : l.Nodup) (hs : 2 ≤ size) (hlong : 50 ≤ size ∨ isSplit = true)
     (hmany : size < l.length) :
-    isChunked fixed isSplit ((cut size l.length l).map withList) = true := by
+    isChunked isSplit ((cut size l.length l).map withList) = true := by
   have hflat := flatten_cut size (by omega) l.length l (Nat.le_refl _)
   obtain ⟨h1, h2⟩ := lengths_cut size l.length l
   match hc : cut size l.length l with
@@ -171,7 +161,7 @@ theorem pieces_are_excused (fixed isSplit : Bool) (size : Nat) (l : List Int)
       obtain ⟨x, hx⟩ := List.exists_mem_of_length_pos (l := a) (by omega)
       rw [← hflat, List.flatten_cons, List.flatten_cons] at hl
       exact (List.nodup_append.1 hl).2.2 x hx x (by simp [hx]) rfl
-    rw [isChunked_withList fixed isSplit a b r hne]
+    rw [isChunked_withList isSplit a b r hne]
     have hsort : ((a :: b :: r).map List.length).mergeSort (· ≥ ·)
         = (a :: b :: r).map List.length := by
       apply List.mergeSort_of_pairwise
@@ -188,8 +178,8 @@ theorem pieces_are_excused (fixed isSplit : Bool) (size : Nat) (l : List Int)
 
 def withRange (r : KeyRange) : Run := { range := some r }
 
-theorem isSplitByKey_withRange (fixed : Bool) (rs : List KeyRange) :
-    isSplitByKey fixed (rs.map withRange) = rangesOfOneKey fixed rs := by
+theorem isSplitByKey_withRange (rs : List KeyRange) :
+    isSplitByKey (rs.map withRange) = rangesOfOneKey rs := by
   have h1 : allEqual ((rs.map withRange).map fun r => (r.limit, r.offset, r.lists)) = true := by
     rw [List.map_map]; exact allEqual_map_const _ (none, none, []) _ (by simp [withRange])
   have h2 : (rs.map withRange).mapM Run.range = some rs := by
@@ -199,24 +189,6 @@ theorem isSplitByKey_withRange (fixed : Bool) (rs : List KeyRange) :
     | nil => rfl
     | cons a l ih => simp [List.mapM_cons, withRange] at ih ⊢; simp [ih]
   simp only [isSplitByKey, h1, h2, Bool.true_and]
-
-/-- **A false alarm.** Ranges read from the highest to the lowest are never excused. -/
-theorem ranges_downwards_are_reported (a b : KeyRange) (l : List KeyRange)
-    (h : downwards (a :: b :: l) = true) (hb : b.low < b.high) :
-    isSplitByKey false ((a :: b :: l).map withRange) = false := by
-  rw [isSplitByKey_withRange]
-  have h1 : a.low = b.high := by simp [downwards] at h; exact h.1
-  -- Going up would need `a.high = b.low`, below `a.low`: then `a` holds no key at all.
-  simp only [rangesOfOneKey]
-  split
-  · rename_i first _ _ last heq _
-    obtain ⟨rfl, -⟩ := List.cons.inj heq
-    by_cases hup : upwards (a :: b :: l) = true
-    · have h2 : a.high = b.low := by simp [upwards] at hup; exact hup.1
-      have h3 : ¬ 1 < a.high - a.low := by omega
-      simp [h3]
-    · simp [hup]
-  · rfl
 
 /-- The ranges of `size` keys from `start` on. -/
 def rangesFrom (size : Int) : Nat → Int → List KeyRange
@@ -248,9 +220,9 @@ theorem size_rangesFrom (size : Int) (n : Nat) (start : Int) :
     · exact ih _ r hr
 
 /-- **No false alarm.** Reading a table by ranges of its primary key, upwards. -/
-theorem ranges_upwards_are_excused (fixed : Bool) (size : Int) (hs : 1 < size) (n : Nat)
+theorem ranges_upwards_are_excused (size : Int) (hs : 1 < size) (n : Nat)
     (start : Int) :
-    isSplitByKey fixed ((rangesFrom size (n + 1) start).map withRange) = true := by
+    isSplitByKey ((rangesFrom size (n + 1) start).map withRange) = true := by
   rw [isSplitByKey_withRange]
   have hsize := size_rangesFrom size (n + 1) start
   have hup := upwards_rangesFrom size (n + 1) start
@@ -271,5 +243,62 @@ theorem ranges_upwards_are_excused (fixed : Bool) (size : Int) (hs : 1 < size) (
     at heq hlast hup ⊢
   simp only [rangesOfOneKey, hlast, heq, hup, hl, hf]
   simp [hs]
+
+theorem pairs_append_two {α : Type} (l : List α) (a b : α) :
+    pairs (l ++ [a, b]) = pairs (l ++ [a]) ++ [(a, b)] := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    cases l with
+    | nil => rfl
+    | cons y l => simpa using ih
+
+theorem downwards_reverse (rs : List KeyRange) (h : upwards rs = true) :
+    downwards rs.reverse = true := by
+  induction rs with
+  | nil => rfl
+  | cons a l ih =>
+    cases l with
+    | nil => rfl
+    | cons b l =>
+      simp only [upwards, pairs_cons, List.all_cons, Bool.and_eq_true] at h
+      have ih := ih h.2
+      simp only [downwards, List.reverse_cons, List.append_assoc, List.cons_append,
+        List.nil_append] at ih ⊢
+      rw [pairs_append_two, List.all_append, ih]
+      simpa using (beq_iff_eq.1 h.1).symm
+
+/-- **No false alarm.** The same ranges, read from the highest to the lowest. -/
+theorem ranges_downwards_are_excused (size : Int) (hs : 1 < size) (n : Nat) (start : Int) :
+    isSplitByKey ((rangesFrom size (n + 1) start).reverse.map withRange) = true := by
+  rw [isSplitByKey_withRange]
+  have hsize : ∀ r ∈ (rangesFrom size (n + 1) start).reverse, r.high - r.low = size :=
+    fun r hr => size_rangesFrom size (n + 1) start r (List.mem_reverse.1 hr)
+  have hpk : ∀ (n : Nat) (start : Int), ∀ r ∈ rangesFrom size n start, r.isPrimaryKey = true := by
+    intro n
+    induction n with
+    | zero => simp [rangesFrom]
+    | succ n ih =>
+      intro start r hr
+      rcases List.mem_cons.1 hr with rfl | hr
+      · rfl
+      · exact ih _ r hr
+  have hdown := downwards_reverse _ (upwards_rangesFrom size (n + 1) start)
+  have hkey : ∀ r ∈ (rangesFrom size (n + 1) start).reverse, r.isPrimaryKey = true :=
+    fun r hr => hpk _ _ r (List.mem_reverse.1 hr)
+  have hne : (rangesFrom size (n + 1) start).reverse ≠ [] := by simp [rangesFrom]
+  generalize (rangesFrom size (n + 1) start).reverse = rs at *
+  match rs, hne with
+  | first :: rest, _ =>
+    have hlast : (first :: rest).getLast? = some ((first :: rest).getLast (by simp)) :=
+      List.getLast?_eq_some_getLast _
+    have hl := hsize _ (List.getLast_mem (l := first :: rest) (by simp))
+    have hf := hsize first (by simp)
+    have heq : allEqual ((first :: rest).map fun r => r.high - r.low).dropLast = true := by
+      refine allEqual_of_forall size _ fun x hx => ?_
+      obtain ⟨r, hr, rfl⟩ := List.mem_map.1 (List.dropLast_subset _ hx)
+      exact hsize r hr
+    simp only [rangesOfOneKey, hlast, heq, hdown, hl, hf, hkey first (by simp)]
+    simp [hs]
 
 end QuerySpy

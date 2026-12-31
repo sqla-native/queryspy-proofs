@@ -1,8 +1,6 @@
 """Compare the Lean rules with queryspy's own functions on random runs.
 
-    PYTHONPATH=<queryspy/src> python compare.py <path of the rules binary> <0|1|2>
-
-0 is for a queryspy before 0.14.0, 1 for 0.14.0, and 2 for the one after 0.15.0.
+    PYTHONPATH=<queryspy/src> python compare.py <path of the rules binary>
 """
 import random, subprocess, sys
 from queryspy import _batches as b
@@ -78,28 +76,22 @@ def line(flags, ways, runs):
             "0" if rng is None else f"1 {bit(rng[0])} {rng[1]} {rng[2]}", bit(after)])
     return " ".join([*map(bit, flags), many(ways, str), many(runs, one)])
 def python(per_item, is_split, over_items, ways, runs):
-    more = {"ways": ways} if version == 2 else {}
-    vs = [b._Values(**more, limit=l, offset=o, bounds=bs, lists=ls, after_a_row=a,
+    vs = [b._Values(ways=ways, limit=l, offset=o, bounds=bs, lists=ls, after_a_row=a,
           range=None if g is None else b._Range(KEYS[g[0]], g[1], g[2])) for l, o, bs, ls, g, a in runs]
     def ask(f):
         try: return bit(f())
         except Exception: return "0"   # is_batched() excuses nothing then
-    source = [lambda: per_item, lambda: over_items][:1 + (version == 2)]
-    return ask(lambda: b._is_walk(vs, *source)) + ask(lambda: b._is_chunked(vs, lambda: is_split)) + ask(lambda: b._is_split_by_key(vs))
+    return ask(lambda: b._is_walk(vs, lambda: per_item, lambda: over_items)) + ask(lambda: b._is_chunked(vs, lambda: is_split)) + ask(lambda: b._is_split_by_key(vs))
 
-version = int(sys.argv[2])
-fixed = version > 0
 def flags(): return [R.random() < .5 for _ in range(3)]
 def ways(runs):
     if R.random() < .4: return [0] * len(runs[0][2])
     return [R.choice([0, 0, 1, -1]) for _ in runs[0][2]]
 cases = [(flags(), ways(runs), runs) for runs in (case() for _ in range(100_000))]
-out = subprocess.run([sys.argv[1]], input="\n".join(line((fixed, *f), w, r) for f, w, r in cases), text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
-# The second verdict of the model is on the walk of the newest queryspy.
-out = [said[version == 2] + said[2:] for said in out]
+out = subprocess.run([sys.argv[1]], input="\n".join(line(f, w, r) for f, w, r in cases), text=True, capture_output=True, check=True).stdout.split("\n")[:-1]
 mine = [python(*f, w, r) for f, w, r in cases]
 assert len(out) == len(mine)
 bad = [(c, l, p) for c, l, p in zip(cases, out, mine) if l != p]
-print(f"version={version} cases={len(mine):_} differences={len(bad)} excused by walk/chunks/ranges:", [sum(p[i] == "1" for p in mine) for i in range(3)])
+print(f"cases={len(mine):_} differences={len(bad)} excused by walk/chunks/ranges:", [sum(p[i] == "1" for p in mine) for i in range(3)])
 for c in bad[:4]: print(c)
 sys.exit(bool(bad))

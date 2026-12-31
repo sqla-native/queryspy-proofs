@@ -1,8 +1,8 @@
 /-!
 # The baseline
 
-`split`, `stale`, `prune` and the update, in `_baseline.py` and `pytest_plugin.py`, queryspy
-0.14.0. `what` stands for the kind, label, file and function together. An entry without a loop
+`split`, `stale`, `prune` and the update, in `_baseline.py` and `pytest_plugin.py`.
+`what` stands for the kind, label, file and function together. An entry without a loop
 stands for any loop, and so does a finding whose loop is not known.
 -/
 

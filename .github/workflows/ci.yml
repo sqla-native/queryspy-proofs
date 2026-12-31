@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -22,24 +23,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: sqla-native/queryspy
-          ref: 99d7e8e876774e5eab6b842d82daf26b88c93bcf
-          path: before
-      - uses: actions/checkout@v7
-        with:
-          repository: sqla-native/queryspy
-          ref: f779dfca5b69a3bc9f88101c1905d931ed20c346 # v0.14.0
-          path: released
-      - uses: actions/checkout@v7
-        with:
-          repository: sqla-native/queryspy
-          ref: d312f62bd23aaa3eea23b35e4064afaf9545e22d # after v0.15.0
-          path: newest
-      - name: Compare the model with queryspy, before 0.14.0, in it, and after 0.15.0
+          ref: 9e8b6378c97a4b7e4b631e1d5322b7f6625699f6 # v0.16.0
+          path: queryspy
+      - name: Compare the models with queryspy
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install --quiet ./released pytest
-          PYTHONPATH=before/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 0
-          PYTHONPATH=released/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 1
-          PYTHONPATH=newest/src .venv/bin/python evidence/compare.py .lake/build/bin/rules 2
-          PYTHONPATH=released/src .venv/bin/python evidence/compare_states.py .lake/build/bin/states
-          PYTHONPATH=newest/src .venv/bin/python evidence/compare_states.py .lake/build/bin/states
+          .venv/bin/pip install --quiet ./queryspy pytest
+          .venv/bin/python evidence/compare.py .lake/build/bin/rules
+          .venv/bin/python evidence/compare_states.py .lake/build/bin/states
+          .venv/bin/python evidence/cases.py | diff evidence/cases.out -

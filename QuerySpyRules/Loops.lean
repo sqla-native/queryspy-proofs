@@ -92,6 +92,66 @@ theorem what_is_in_a_loop_runs_again (edges all : Edges) (hall : ∀ e ∈ edges
     · exact hstart
     · exact ((h.mono hall).trans (.one hjump)).trans hin
 
+/-! ## Which jumps back are loops -/
+
+/-- A way from one place to another, both included, that does not pass `start`. -/
+inductive Without (edges : Edges) (start : Nat) : Nat → Nat → Prop
+  | here {a : Nat} : a ≠ start → Without edges start a a
+  | step {a b c : Nat} : a ≠ start → (a, b) ∈ edges → Without edges start b c →
+      Without edges start a c
+
+theorem Without.trans {edges : Edges} {start a b c : Nat} (h : Without edges start a b)
+    (h' : Without edges start b c) : Without edges start a c := by
+  induction h with
+  | here _ => exact h'
+  | step ha e _ ih => exact .step ha e (ih h')
+
+theorem Between.without {edges all : Edges} (hall : ∀ e ∈ edges, e ∈ all) {start last n : Nat}
+    (h : Between edges start last n) : n = start ∨ Without all start n last := by
+  induction h with
+  | start => exact .inl rfl
+  | last => exact (Decidable.em (last = start)).imp id .here
+  | @before a b e hne _ ih =>
+    rcases ih with h | h
+    · exact absurd h hne
+    · exact (Decidable.em (a = start)).imp id fun ha => .step ha (hall _ e) h
+
+/-- A way passes `start` or does not. -/
+theorem passes_or_not {edges : Edges} (start : Nat) {a b : Nat} (h : Reaches edges a b) :
+    Without edges start a b ∨ b = start ∨ Reaches edges start b := by
+  induction h with
+  | @one a b e =>
+    by_cases hb : b = start
+    · exact .inr (.inl hb)
+    · by_cases ha : a = start
+      · exact .inr (.inr (.one (ha ▸ e)))
+      · exact .inl (.step ha e (.here hb))
+  | @more a b c e h ih =>
+    rcases ih with ih | ih
+    · by_cases ha : a = start
+      · exact .inr (.inr (ha ▸ .more e h))
+      · exact .inl (.step ha e ih)
+    · exact .inr ih
+
+/-- **What is called a loop is one.** A jump back counts if the function cannot get to it without
+passing what it goes back to. `all` has the exceptions, `first` is where the function starts, and
+`n` can run at all. -/
+theorem a_jump_back_that_counts_is_a_loop (edges all : Edges) (hall : ∀ e ∈ edges, e ∈ all)
+    (first last start n : Nat) (hjump : (last, start) ∈ all)
+    (honly : ¬ Without all start first last) (hlast : Reaches all first last)
+    (hn : Reaches all first n) (h : Between edges start last n) : Reaches all n n := by
+  refine what_is_in_a_loop_runs_again edges all hall last start n hjump h ?_ ?_
+  · rcases passes_or_not start hlast with h | h | h
+    · exact absurd h honly
+    · exact .one (h ▸ hjump)
+    · exact h
+  · rcases passes_or_not start hn with h' | h' | h'
+    · rcases h.without hall with e | w
+      · exact .inl e
+      · exact absurd (h'.trans w) honly
+    · exact .inl h'
+    · exact .inr h'
+
 /-! ## A program for it -/
 
 /-- One step of the search: what runs before something found, other than the start. -/

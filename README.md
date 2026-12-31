@@ -84,18 +84,30 @@ Whether it can add one depends on the rules above.
 | Whether a place in a function is in a loop (`_loops.py`) | `what_runs_again_is_in_a_loop` | No loop is missed, for any control flow without exceptions, if every jump back in it counts |
 | | `what_is_in_a_loop_runs_again` | What is called a loop is one, if the place that a jump goes back to can reach the jump and all in between |
 | | `an_except_is_taken_for_a_loop`, `before_an_async_for_is_no_loop` | Two errors in 0.16.0, where exceptions break these conditions |
+| | `a_jump_back_that_counts_is_a_loop` | A rule without the first error: a jump back counts if the function cannot get to it without passing what it goes back to |
 | One finding for each place in the code | `every_query_counts_once`, `every_finding_repeats_enough` | Splitting a group by place loses no query and counts none twice, and no finding is below the threshold |
 | Collections joined side by side (`_cartesian.py`) | `reported_iff_side_by_side` | A query is reported if, and only if, it joins two collections of which neither is inside the other |
 
+## What is loaded for nothing
+
+queryspy leaves out what lies below a relationship that nobody read. 0.16.0 gets that wrong
+(`another_place_hides_it`). These are about the rule that looks at each place in the code by itself:
+
+| Theorem | Says |
+|---|---|
+| `other_places_do_not_matter` | What is noted about a place depends on that place alone |
+| `an_unread_load_is_explained` | Whatever is not read is noted, or a relationship above it is |
+
 ## Errors found in queryspy
 
-Each is a theorem in the tag of the last version that has the error. The first two are in 0.16.0, and
-the others are fixed there.
+Each is a theorem in the tag of the last version that has the error. The first three are in 0.16.0,
+and the others are fixed there.
 
 | Error | Theorem | In |
 |---|---|---|
 | An `except` that goes on to later code is taken for a loop, mostly on Python 3.12, so a test's own loop over it can be reported | `an_except_is_taken_for_a_loop` | 0.16.0 |
 | In a loop, what comes before an `async for` seems to be in no loop, so it can be missed | `before_an_async_for_is_no_loop` | 0.16.0 |
+| A relationship that one function loads for nothing hides what another loads below it for nothing | `another_place_hides_it` | 0.16.0 |
 | Two items always passed for pages | `two_items_are_excused` | before 0.14.0, in tag [`v0.14.0`](https://github.com/sqla-native/queryspy-proofs/tree/v0.14.0) |
 | One key that comes twice got the pieces of a list reported | `pieces_with_a_duplicate_are_reported` | the same |
 | Ranges read downwards were reported | `ranges_downwards_are_reported` | the same |

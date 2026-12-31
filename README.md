@@ -1,6 +1,7 @@
 # queryspy-proofs
 
-The excuse rules of [queryspy](https://github.com/sqla-native/queryspy), modelled in Lean 4.
+Parts of [queryspy](https://github.com/sqla-native/queryspy) that are easy to get wrong, modelled
+in Lean 4: when it excuses a repeated query, and what it keeps in mind between queries.
 
 **Status: open to challenge.** The theorems are checked by Lean, but they are about a model of
 the code. Whether the model is faithful, and which cases should count as an N+1, can be wrong.
@@ -13,7 +14,7 @@ and after queryspy 0.14.0, and proves what they get right and wrong.
 "The patch" below is what 0.14.0 changed in them, also in `evidence/fix.patch`. Theorems that
 do not name it hold with and without it, except where the table says "before 0.14.0".
 
-## What is proved
+## The excuse rules
 
 | Theorem | Says |
 |---|---|
@@ -33,20 +34,50 @@ do not name it hold with and without it, except where the table says "before 0.1
 In the model, `fixed := false` is queryspy before 0.14.0 and `fixed := true` is 0.14.0.
 `evidence/cases.out` has the verdicts of 0.14.0 on code that runs.
 
-## What is not
+## Splitting and growing a group
+
+`_steps.py` says that telling queries apart "may miss a finding, and cannot invent one".
+
+| Theorem | Says |
+|---|---|
+| `a_part_of_the_pages_is_excused`, `a_part_of_the_pieces_is_excused` | True for pages by one key, and for pieces of a list |
+| `a_part_of_the_ranges_is_reported` | **Not true** for ranges of a key: every other one of four excused ranges is reported |
+| `a_part_of_a_partition_is_one`, `a_partition_covers_the_rule` | A rule that allows gaps makes it true, and still excuses all that 0.14.0 does |
+| `a_longer_loop_is_still_reported` | A loop by one key that is reported stays so however much longer it runs |
+| `two_columns_can_hide_a_loop` | **Not true** by two columns: a fourth query can hide the first three |
+
+## What is kept between queries
+
+Each error is a small case that Lean checks, and each fix is proved for all cases. Except for
+the ranges above, the errors were also seen in queryspy 0.14.0 itself, with a real database.
+
+| Part | The error in 0.14.0 | What is proved |
+|---|---|---|
+| `ignore()` blocks of several tasks, for threads | `the_wrong_block_is_dropped` | `threads_see_what_is_open`: with the fix, in any order of opening and closing |
+| A flush inside a flush | `a_flush_inside_a_flush_is_forgotten` | `restoring_is_right`: with the fix, however blocks are nested |
+| A savepoint that has ended | `a_savepoint_that_ended_is_still_named` | The same |
+| What no test reads | `a_column_that_was_read_is_reported` | `reported_is_read_by_no_test`, and `fix_keeps_what_is_unread`: the fix loses no report. `workers_do_not_matter`: nor does it matter which worker ran which test |
+| The threshold | `a_higher_threshold_reports_more` | `a_higher_threshold_reports_less`, with the fix |
+| The baseline | None found | `whole_update_settles`, `part_update_settles`, `pruning_makes_nothing_new`, `pruning_is_complete`, `a_new_loop_is_new` |
+| `assert_constant_queries()` | None. From no item to one, a query per item is not found | `an_n_plus_one_is_found`, `a_constant_statement_is_quiet` |
+
+## What is not proved
 
 - Values are integers. Text keys, dates and values that cannot be compared are left out.
 - How values are read from a statement, and how the source of a loop is read (`_purpose.py`:
   polling, sleeping loops, list cutters), are not modelled. The source's answer is an input.
-- The model is compared with the Python functions on random runs, not proved equal to them.
+- The models are compared with the Python functions on random cases, not proved equal to them.
+  `isPartition` and the fixes of the second table are proposals, and in no queryspy yet. The
+  model of `assert_constant_queries()` is not compared: it is one line.
 
 ## Checks
 
     lake build
     PYTHONPATH=<queryspy>/src python evidence/compare.py .lake/build/bin/rules 0
     PYTHONPATH=<queryspy>/src python evidence/cases.py
+    PYTHONPATH=<queryspy>/src python evidence/compare_states.py .lake/build/bin/states
 
-Use `0` for a queryspy before 0.14.0 and `1` for 0.14.0.
+Use `0` for a queryspy before 0.14.0 and `1` for 0.14.0. `compare_states.py` is for 0.14.0.
 
 queryspy does not need any of this to be installed or used.
 

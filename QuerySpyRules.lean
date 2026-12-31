@@ -2,3 +2,10 @@ import QuerySpyRules.Model
 import QuerySpyRules.Limits
 import QuerySpyRules.Paging
 import QuerySpyRules.Chunks
+import QuerySpyRules.Splitting
+import QuerySpyRules.Threshold
+import QuerySpyRules.Growth
+import QuerySpyRules.Baseline
+import QuerySpyRules.Suite
+import QuerySpyRules.Nesting
+import QuerySpyRules.Ignores

@@ -1,9 +1,9 @@
 name = "queryspy_proofs"
 version = "0.1.0"
-description = "The rules by which queryspy excuses a repeated query, modelled and checked"
+description = "Parts of queryspy that are easy to get wrong, modelled and checked"
 homepage = "https://github.com/sqla-native/queryspy-proofs"
 license = "MIT"
-defaultTargets = ["QuerySpyRules", "rules"]
+defaultTargets = ["QuerySpyRules", "rules", "states"]
 
 [[lean_lib]]
 name = "QuerySpyRules"
@@ -11,3 +11,7 @@ name = "QuerySpyRules"
 [[lean_exe]]
 name = "rules"
 root = "Main"
+
+[[lean_exe]]
+name = "states"
+root = "States"

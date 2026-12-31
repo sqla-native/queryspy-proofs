@@ -66,8 +66,9 @@ def loopsCase : P String := do
   let size ← nat
   let edge : P (Nat × Nat) := do return (← nat, ← nat)
   let edges ← many edge
+  let all ← many edge
   let jumps ← many edge
-  let found := [3, 10, 40, 200].findSome? fun fuel => Loops.inLoops edges jumps fuel
+  let found := [3, 10, 40, 200].findSome? fun fuel => Loops.inLoops edges all jumps 0 fuel
   return match found with
   | some found => bits ((List.range size).map (found.contains ·))
   | none => "no answer"

@@ -3,10 +3,11 @@
 
 `_loops.py`. queryspy reads this from the bytecode of a function, to tell a loop of the
 application from one of the test. The instructions are numbers in the order they lie in, and an
-edge `(a, b)` says that `b` can run right after `a`. Exceptions are no edges.
+edge `(a, b)` says that `b` can run right after `a`. `edges` has no exceptions, other than the one
+that ends an `async for`. `all` has them too.
 
-For every jump back, from `last` to `start`, all that can run after `start` and still reach `last`
-is in a loop.
+A jump back, from `last` to `start`, is that of a loop if the function cannot get to `last` without
+passing `start`. All that can run after `start` and still reach `last` is in the loop.
 -/
 
 namespace QuerySpy.Loops
@@ -22,16 +23,27 @@ inductive Between (edges : Edges) (start last : Nat) : Nat → Prop
   | before {a b : Nat} : (a, b) ∈ edges → b ≠ start → Between edges start last b →
       Between edges start last a
 
-/-- `jumps` are the jumps back that count: not those of an `await` while it waits. -/
-def InLoop (edges jumps : Edges) (n : Nat) : Prop :=
-  ∃ last start, (last, start) ∈ jumps ∧ Between edges start last n
-
 /-! ## Control flow -/
 
 /-- `b` can run after `a`, one step later or more. -/
 inductive Reaches (edges : Edges) : Nat → Nat → Prop
   | one {a b : Nat} : (a, b) ∈ edges → Reaches edges a b
   | more {a b c : Nat} : (a, b) ∈ edges → Reaches edges b c → Reaches edges a c
+
+/-- A way from one place to another, both included, that does not pass `start`. -/
+inductive Without (edges : Edges) (start : Nat) : Nat → Nat → Prop
+  | here {a : Nat} : a ≠ start → Without edges start a a
+  | step {a b c : Nat} : a ≠ start → (a, b) ∈ edges → Without edges start b c →
+      Without edges start a c
+
+/-- Whether a jump back is that of a loop: it can come back to itself, and the function, which starts
+at `first`, does not get to it without passing `start`. -/
+def Counts (all : Edges) (first last start : Nat) : Prop :=
+  ¬ Without all start first last ∧ (last = start ∨ Reaches all start last)
+
+/-- `jumps` are the jumps back, without those of an `await` while it waits. -/
+def InLoop (edges all jumps : Edges) (first n : Nat) : Prop :=
+  ∃ last start, (last, start) ∈ jumps ∧ Counts all first last start ∧ Between edges start last n
 
 theorem Reaches.trans {edges : Edges} {a b c : Nat} (h : Reaches edges a b)
     (h' : Reaches edges b c) : Reaches edges a c := by
@@ -57,13 +69,17 @@ theorem crosses (edges flow : Edges) (hflow : ∀ e ∈ flow, e ∈ edges) (n m 
     · obtain ⟨last, start, h1, h2, h3, h4⟩ := ih (by omega)
       exact ⟨last, start, h1, h2, h3, .before (hflow _ e) (by omega) h4⟩
 
-/-- **No loop is missed.** Whatever runs again after itself is in a loop, for any control flow, if
-every jump back in it counts. `flow` can leave out the jumps of an `await` that waits. -/
-theorem what_runs_again_is_in_a_loop (edges jumps flow : Edges) (hflow : ∀ e ∈ flow, e ∈ edges)
-    (hjumps : ∀ last start, (last, start) ∈ flow → start ≤ last → (last, start) ∈ jumps)
-    (n : Nat) (h : Reaches flow n n) : InLoop edges jumps n := by
+/-- **No loop is missed.** Whatever runs again after itself is in a loop, for any control flow in
+which a jump back leads to where its loop begins, with no other way in. `flow` can leave out the
+jumps of an `await` that waits. -/
+theorem what_runs_again_is_in_a_loop (edges all jumps flow : Edges) (first : Nat)
+    (hflow : ∀ e ∈ flow, e ∈ edges)
+    (hjumps : ∀ last start, (last, start) ∈ flow → start ≤ last →
+      (last, start) ∈ jumps ∧ Counts all first last start)
+    (n : Nat) (h : Reaches flow n n) : InLoop edges all jumps first n := by
   obtain ⟨last, start, h1, h2, h3, h4⟩ := crosses edges flow hflow n n h (Nat.le_refl _)
-  exact ⟨last, start, hjumps _ _ h1 (by omega), h4⟩
+  obtain ⟨h5, h6⟩ := hjumps _ _ h1 (by omega)
+  exact ⟨last, start, h5, h6, h4⟩
 
 theorem Between.reaches {edges : Edges} {start last n : Nat} (h : Between edges start last n) :
     n = start ∨ n = last ∨ Reaches edges n last := by
@@ -93,12 +109,6 @@ theorem what_is_in_a_loop_runs_again (edges all : Edges) (hall : ∀ e ∈ edges
     · exact ((h.mono hall).trans (.one hjump)).trans hin
 
 /-! ## Which jumps back are loops -/
-
-/-- A way from one place to another, both included, that does not pass `start`. -/
-inductive Without (edges : Edges) (start : Nat) : Nat → Nat → Prop
-  | here {a : Nat} : a ≠ start → Without edges start a a
-  | step {a b c : Nat} : a ≠ start → (a, b) ∈ edges → Without edges start b c →
-      Without edges start a c
 
 theorem Without.trans {edges : Edges} {start a b c : Nat} (h : Without edges start a b)
     (h' : Without edges start b c) : Without edges start a c := by
@@ -133,24 +143,22 @@ theorem passes_or_not {edges : Edges} (start : Nat) {a b : Nat} (h : Reaches edg
       · exact .inl (.step ha e ih)
     · exact .inr ih
 
-/-- **What is called a loop is one.** A jump back counts if the function cannot get to it without
-passing what it goes back to. `all` has the exceptions, `first` is where the function starts, and
-`n` can run at all. -/
-theorem a_jump_back_that_counts_is_a_loop (edges all : Edges) (hall : ∀ e ∈ edges, e ∈ all)
-    (first last start n : Nat) (hjump : (last, start) ∈ all)
-    (honly : ¬ Without all start first last) (hlast : Reaches all first last)
-    (hn : Reaches all first n) (h : Between edges start last n) : Reaches all n n := by
-  refine what_is_in_a_loop_runs_again edges all hall last start n hjump h ?_ ?_
-  · rcases passes_or_not start hlast with h | h | h
-    · exact absurd h honly
-    · exact .one (h ▸ hjump)
-    · exact h
-  · rcases passes_or_not start hn with h' | h' | h'
-    · rcases h.without hall with e | w
-      · exact .inl e
+/-- **What is called a loop is one**, if it can run at all. -/
+theorem what_is_in_a_loop_comes_back (edges all jumps : Edges) (hall : ∀ e ∈ edges, e ∈ all)
+    (hjumps : ∀ e ∈ jumps, e ∈ all) (first n : Nat) (hn : n = first ∨ Reaches all first n)
+    (h : InLoop edges all jumps first n) : Reaches all n n := by
+  obtain ⟨last, start, hj, ⟨honly, hback⟩, h⟩ := h
+  have hjump := hjumps _ hj
+  refine what_is_in_a_loop_runs_again edges all hall last start n hjump h
+    (hback.elim (fun e => .one (e ▸ hjump)) id) ?_
+  rcases h.without hall with e | w
+  · exact .inl e
+  · rcases hn with rfl | hn
+    · exact absurd w honly
+    · rcases passes_or_not start hn with h' | h' | h'
       · exact absurd (h'.trans w) honly
-    · exact .inl h'
-    · exact .inr h'
+      · exact .inl h'
+      · exact .inr h'
 
 /-! ## A program for it -/
 
@@ -239,51 +247,122 @@ theorem mem_between (edges : Edges) (start last fuel n : Nat)
       · rw [← Bool.not_eq_true, List.contains_iff_mem] at h; exact absurd ih h
       · exact h
 
-/-- Every place in a loop, or `none` if the fuel did not do. -/
-def inLoops (edges jumps : Edges) (fuel : Nat) : Option (List Nat) :=
-  let found := jumps.map fun j => (j.2, between edges j.2 j.1 fuel)
-  if found.all fun f => isClosed edges f.1 f.2 then some (found.flatMap (·.2)) else none
+theorem Without.starts {edges : Edges} {start a b : Nat} (h : Without edges start a b) :
+    a ≠ start := by
+  cases h <;> assumption
 
-theorem mem_inLoops (edges jumps : Edges) (fuel : Nat) (found : List Nat)
-    (h : inLoops edges jumps fuel = some found) (n : Nat) :
-    n ∈ found ↔ InLoop edges jumps n := by
-  simp only [inLoops, Option.ite_none_right_eq_some, List.all_map, List.all_eq_true,
-    Function.comp, Option.some.injEq] at h
-  obtain ⟨hc, rfl⟩ := h
-  simp only [List.mem_flatMap, List.mem_map, InLoop]
+theorem between_iff_without (all : Edges) (start last n : Nat) (hn : n ≠ start) :
+    Between all start last n ↔ last ≠ start ∧ Without all start n last ∨ n = last := by
   constructor
-  · rintro ⟨_, ⟨j, hj, rfl⟩, hn⟩
-    exact ⟨j.1, j.2, hj, (mem_between _ _ _ _ _ (hc j hj)).1 hn⟩
-  · rintro ⟨last, start, hj, hb⟩
-    exact ⟨_, ⟨_, hj, rfl⟩, (mem_between _ _ _ _ _ (hc _ hj)).2 hb⟩
+  · intro h
+    by_cases hl : last = start
+    · induction h with
+      | start => exact absurd rfl hn
+      | last => exact .inr rfl
+      | before e hne h ih =>
+        rcases ih hne with h | h
+        · exact absurd hl h.1
+        · exact absurd (h.trans hl) hne
+    · exact .inl ⟨hl, (h.without fun _ h => h).resolve_left hn⟩
+  · rintro (⟨-, h⟩ | rfl)
+    · induction h with
+      | here _ => exact .last
+      | step _ e h ih => exact .before e h.starts (ih h.starts)
+    · exact .last
 
-/-! ## Two errors in 0.16.0 -/
+/-- Whether a jump back counts, from what can run before it. -/
+def counts (all : Edges) (first last start : Nat) (before : List Nat) : Bool :=
+  !before.contains first &&
+    (last == start || all.any fun e => e.1 == start && e.2 != start && before.contains e.2)
 
-/-- **A false alarm**, from Python 3.12 on. `try: a() / except E: query()` and then `b()`: 0 is
-`a()`, 1 is `b()`, 2 returns, and 3 is `query()`, which Python puts last. It jumps back to `b()`, and
-that is taken for a loop, with or without the exception `(0, 3)`. Nothing here runs again. -/
-theorem an_except_is_taken_for_a_loop :
-    let edges := [(0, 1), (1, 2), (3, 1)]
-    (inLoops edges [(3, 1)] 5).map (·.contains 3) = some true ∧
-      ¬ Reaches ((0, 3) :: edges) 3 3 := by
-  refine ⟨by decide, fun h => ?_⟩
-  have key : ∀ a b, Reaches [(0, 3), (0, 1), (1, 2), (3, 1)] a b → a ≠ 0 → b = 1 ∨ b = 2 := by
-    intro a b h
-    induction h with
-    | one e => intro ha; simp at e; omega
-    | more e _ ih => intro ha; simp at e; exact ih (by omega)
-  have := key 3 3 h (by decide)
-  omega
+theorem Without.reaches {edges : Edges} {start a b : Nat} (h : Without edges start a b) :
+    a = b ∨ Reaches edges a b := by
+  induction h with
+  | here _ => exact .inl rfl
+  | step _ e _ ih =>
+    rcases ih with rfl | ih
+    · exact .inr (.one e)
+    · exact .inr (.more e ih)
 
-/-- **A miss.** `for x in xs: query(); async for y in ys: pass`: 0 starts the loop, 1 is `query()`,
-2 asks for the next `y` and 3 follows the last one, and jumps back. The `async for` ends by an
-exception, so there is no edge `(2, 3)`, and what comes before it seems to be in no loop. -/
-theorem before_an_async_for_is_no_loop :
-    let edges := [(0, 1), (1, 2), (3, 0)]
-    (inLoops edges [(3, 0)] 5).map (·.contains 1) = some false ∧
-      (inLoops ((2, 3) :: edges) [(3, 0)] 5).map (·.contains 1) = some true ∧
-      Reaches ((2, 3) :: edges) 1 1 :=
-  ⟨by decide, by decide, .more (b := 2) (by decide) (.more (b := 3) (by decide)
-    (.more (b := 0) (by decide) (.one (by decide))))⟩
+/-- The last way out of `start` does not come back to it. -/
+theorem leaves {edges : Edges} {start last : Nat} (hl : last ≠ start) {a : Nat}
+    (h : Reaches edges a last) :
+    Without edges start a last ∨ ∃ b, (start, b) ∈ edges ∧ Without edges start b last := by
+  induction h with
+  | @one a b e =>
+    by_cases ha : a = start
+    · exact .inr ⟨b, ha ▸ e, .here hl⟩
+    · exact .inl (.step ha e (.here hl))
+  | @more a b c e _ ih =>
+    rcases ih hl with ih | ih
+    · by_cases ha : a = start
+      · exact .inr ⟨b, ha ▸ e, ih⟩
+      · exact .inl (.step ha e ih)
+    · exact .inr ih
+
+theorem counts_iff (all : Edges) (first last start : Nat) (before : List Nat)
+    (h : ∀ n, n ∈ before ↔ Between all start last n) :
+    counts all first last start before = true ↔ first ≠ start ∧ first ≠ last ∧
+      Counts all first last start := by
+  simp only [counts, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem,
+    h, Bool.or_eq_true, beq_iff_eq, List.any_eq_true, bne_iff_ne]
+  by_cases hf : first = start
+  · subst hf; simp [Between.start]
+  by_cases hfl : first = last
+  · subst hfl; simp [Between.last]
+  rw [between_iff_without _ _ _ _ hf]
+  by_cases hl : last = start
+  · subst hl
+    have : ¬ Without all last first last := by
+      intro w
+      have : ∀ a b, Without all last a b → b ≠ last := by
+        intro a b w; induction w with
+        | here h => exact h
+        | step _ _ _ ih => exact ih
+      exact this _ _ w rfl
+    simp [hf, Counts, this]
+  · simp only [hl, ne_eq, not_false_eq_true, true_and, hfl, or_false, false_or, hf, Counts]
+    refine and_congr_right fun _ => ⟨?_, fun hr => ?_⟩
+    · rintro ⟨⟨a, b⟩, he, ⟨rfl, hb⟩, hb'⟩
+      rcases (between_iff_without _ _ _ _ hb).1 hb' with ⟨-, w⟩ | rfl
+      · rcases w.reaches with rfl | w
+        · exact .one he
+        · exact .more he w
+      · exact .one he
+    · rcases leaves hl hr with w | ⟨b, he, w⟩
+      · exact absurd rfl w.starts
+      · exact ⟨(start, b), he, ⟨rfl, w.starts⟩, (between_iff_without _ _ _ _ w.starts).2 (.inl ⟨hl, w⟩)⟩
+
+/-- Every place in a loop, or `none` if the fuel did not do. Python starts a function with an
+instruction that nothing jumps from or to, so `first` is never in one. -/
+def inLoops (edges all jumps : Edges) (first fuel : Nat) : Option (List Nat) :=
+  let found := jumps.map fun j => (j, between all j.2 j.1 fuel, between edges j.2 j.1 fuel)
+  if found.all fun f => isClosed all f.1.2 f.2.1 && isClosed edges f.1.2 f.2.2 then
+    some ((found.filter fun f => counts all first f.1.1 f.1.2 f.2.1).flatMap (·.2.2))
+  else none
+
+/-- **The program is right.** -/
+theorem mem_inLoops (edges all jumps : Edges) (first fuel : Nat) (found : List Nat)
+    (hfirst : ∀ j ∈ jumps, first ≠ j.1 ∧ first ≠ j.2)
+    (h : inLoops edges all jumps first fuel = some found) (n : Nat) :
+    n ∈ found ↔ InLoop edges all jumps first n := by
+  simp only [inLoops, Option.ite_none_right_eq_some, List.all_map, List.all_eq_true,
+    Function.comp, Option.some.injEq, Bool.and_eq_true] at h
+  obtain ⟨hc, rfl⟩ := h
+  simp only [List.mem_flatMap, List.mem_filter, List.mem_map, InLoop]
+  constructor
+  · rintro ⟨_, ⟨⟨j, hj, rfl⟩, hcount⟩, hn⟩
+    have := (counts_iff _ _ _ _ _ fun n => mem_between _ _ _ _ n (hc j hj).1).1 hcount
+    exact ⟨j.1, j.2, hj, this.2.2, (mem_between _ _ _ _ _ (hc j hj).2).1 hn⟩
+  · rintro ⟨last, start, hj, hcount, hb⟩
+    exact ⟨_, ⟨⟨_, hj, rfl⟩, (counts_iff _ _ _ _ _ fun n => mem_between _ _ _ _ n (hc _ hj).1).2
+      ⟨(hfirst _ hj).2, (hfirst _ hj).1, hcount⟩⟩, (mem_between _ _ _ _ _ (hc _ hj).2).2 hb⟩
+
+/-- From Python 3.12 on, `try: a() / except E: query()` and then `b()` has a jump back that is no
+loop: 0 starts the function, 1 is `a()`, 2 is `b()`, 3 returns, and 4 is `query()`, which Python puts
+last. Up to 0.16.0 it was taken for one. -/
+theorem an_except_is_no_loop :
+    let edges := [(0, 1), (1, 2), (2, 3), (4, 2)]
+    inLoops edges ((1, 4) :: edges) [(4, 2)] 0 6 = some [] := by decide
 
 end QuerySpy.Loops

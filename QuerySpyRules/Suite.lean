@@ -29,16 +29,15 @@ abbrev Test := List Load
 def loadsOf (t : Test) (x : Thing) : List Load := t.filter (·.thing = x)
 def isUsed (t : Test) (x : Thing) : Bool := (loadsOf t x).any (·.used)
 
-/-- A relationship that some place of the test loaded and never read. -/
-def isUnread (t : Test) (label : Nat) : Bool :=
-  t.any fun l => l.thing.isRelationship && l.thing.label == label && !isUsed t l.thing
+/-- A relationship that this place loads and nobody reads. -/
+def isUnreadAt (t : Test) (place label : Nat) : Bool :=
+  !(loadsOf t ⟨true, label, place⟩).isEmpty && !isUsed t ⟨true, label, place⟩
 
-/-- Whether the test says anything about `x`. What lies below a relationship that was not
-read is left out, unless the test read it all the same. -/
+/-- Whether the test says anything about `x`. What lies below a relationship that the same place
+loads and nobody reads is left out, unless the test read it all the same. -/
 def isNoted (t : Test) (x : Thing) : Bool :=
-  let loads := loadsOf t x
-  let isBelow := ((loads.head?.map (·.within)).getD []).any (isUnread t)
-  loads.any (·.used) || (loads.any (·.tells) && !isBelow)
+  isUsed t x || (loadsOf t x).any fun load =>
+    load.tells && !load.within.any (isUnreadAt t x.place)
 
 def isReported (tests : List Test) (x : Thing) : Bool :=
   tests.any (isNoted · x) && tests.all fun t => !(isNoted t x && isUsed t x)
@@ -53,7 +52,6 @@ theorem reported_is_read_by_no_test (tests : List Test) (x : Thing)
   | false => rfl
   | true =>
     have hn : isNoted t x = true := by
-      simp only [isUsed] at hu
       simp [isNoted, hu]
     simp [hn, hu] at this
 

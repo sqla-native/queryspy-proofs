@@ -272,14 +272,22 @@ def loops():
     code, instructions = next(FUNCTIONS)
     at = {instruction.offset: place for place, instruction in enumerate(instructions)}
     before = loops_of._way_back(instructions)
-    edges = [(at[first], at[then]) for then, others in before.items() for first in others]
+    raised = loops_of._raised_from(code, instructions)
+    for instruction in instructions:
+        if instruction.opname == "END_ASYNC_FOR":
+            before[instruction.offset].extend(raised[instruction.offset])
+
+    def edges(ways):
+        return [(at[first], at[then]) for then, others in ways.items() for first in others]
+
     jumps = [(at[i.offset], at[i.argval]) for i in filter(loops_of._jumps_back, instructions)]
 
     def say(edge):
         return f"{edge[0]} {edge[1]}"
 
     return (
-        f"L {len(instructions)} {many(edges, say)} {many(jumps, say)}",
+        f"L {len(instructions)} {many(edges(before), say)} "
+        f"{many(edges(before) + edges(raised), say)} {many(jumps, say)}",
         bits(loops_of.is_in_loop(code, instruction.offset) for instruction in instructions),
     )
 

@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: sqla-native/queryspy
-          ref: 9e8b6378c97a4b7e4b631e1d5322b7f6625699f6 # v0.16.0
+          ref: 58a37d03cf641258c06e71f0349acbe90e7eb9f8 # v0.16.1
           path: queryspy
       - name: Compare the models with queryspy
         run: |

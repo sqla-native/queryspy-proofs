@@ -21,11 +21,11 @@ counterexample that runs is the best kind of issue.
 
 ## Versions
 
-A tag here has the number of the queryspy it is about: the proofs in `v0.16.0` are about queryspy
-0.16.0. A version of queryspy without a tag was not checked. If proofs are added for the same
-queryspy, the tag gets a suffix, as in `v0.16.0-2`.
+A tag here has the number of the queryspy it is about: the proofs in `v0.16.1` are about queryspy
+0.16.1. A version of queryspy without a tag was not checked. If proofs are added for the same
+queryspy, the tag gets a suffix, as in `v0.16.0-3`.
 
-`main` is about queryspy 0.16.0.
+`main` is about queryspy 0.16.1.
 
 ## When a repeated query is excused
 
@@ -99,8 +99,7 @@ itself.
 
 ## Errors found in queryspy
 
-Each is a theorem in the tag of the last version that has the error. The first three are in 0.16.0,
-and the others are fixed there.
+Each is a theorem in the tag of the last version that has the error. All are fixed in 0.16.1.
 
 | Error | Theorem | In |
 |---|---|---|

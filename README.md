@@ -21,11 +21,11 @@ counterexample that runs is the best kind of issue.
 
 ## Versions
 
-A tag here has the number of the queryspy it is about: the proofs in `v0.17.0` are about queryspy
-0.17.0. A version of queryspy without a tag was not checked. If proofs are added for the same
+A tag here has the number of the queryspy it is about: the proofs in `v0.18.0` are about queryspy
+0.18.0. A version of queryspy without a tag was not checked. If proofs are added for the same
 queryspy, the tag gets a suffix, as in `v0.16.0-3`.
 
-`main` is about queryspy 0.17.0.
+`main` is about queryspy 0.18.0.
 
 ## When a repeated query is excused
 

@@ -365,4 +365,14 @@ theorem an_except_is_no_loop :
     let edges := [(0, 1), (1, 2), (2, 3), (4, 2)]
     inLoops edges ((1, 4) :: edges) [(4, 2)] 0 6 = some [] := by decide
 
+/-- `for _ in tries: try: return query() / except E: undo()` runs `query()` again after an error, and
+still it is in no loop: 0 starts the function, 1 is the head of the loop, 2 is `query()`, 3 returns,
+4 is `undo()` and 5 is the end. The loop is 1 and 4. -/
+theorem a_retry_is_no_loop :
+    let edges := [(0, 1), (1, 2), (1, 5), (2, 3), (4, 1)]
+    Reaches ((2, 4) :: edges) 2 2 ∧
+      (inLoops edges ((2, 4) :: edges) [(4, 1)] 0 6).map (fun l => (l.contains 2, l.contains 4)) =
+        some (false, true) :=
+  ⟨.more (b := 4) (by decide) (.more (b := 1) (by decide) (.one (by decide))), by decide⟩
+
 end QuerySpy.Loops

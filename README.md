@@ -82,6 +82,7 @@ Whether it can add one depends on the rules above.
 | Part | Theorem | Says |
 |---|---|---|
 | Whether a place in a function is in a loop (`_loops.py`) | `what_runs_again_is_in_a_loop` | No loop is missed, if each begins where its jump goes back to and has no other way in |
+| | `a_retry_is_no_loop` | What runs again only after an error is called no loop. That is on purpose, and the theorem above leaves it out |
 | | `what_is_in_a_loop_comes_back` | What is called a loop is one, exceptions included |
 | | `an_except_is_no_loop` | An `except` that jumps back to the lines after its `try` is none |
 | One finding for each place in the code | `every_query_counts_once`, `every_finding_repeats_enough` | Splitting a group by place loses no query and counts none twice, and no finding is below the threshold |
